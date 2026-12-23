@@ -63,6 +63,19 @@ apps/
 
 Helm values are split into dedicated files under `apps/infrastructure/<service>/overlays/<env>/values.yaml`.
 
+Stage and prod are generated from dev: the same apps, chart versions and values, with
+`<env>.lab` hostnames, `homelab-<env>` project/owner IDs, and these env differences:
+
+| Setting | dev | stage | prod |
+| --- | --- | --- | --- |
+| MetalLB pool | `.90/32`, `.30-.39` | `.60-.69` | `.70-.89` |
+| Longhorn replicas | 2 | 2 | 3 |
+| ESO Vault paths | `secret/k3s/dev/*` (base) | `secret/k3s/stage/*` (overlay patch) | `secret/k3s/prod/*` (overlay patch) |
+
+The external-dns and kube-prometheus-stack `overlays/<env>/kustomization.yaml` render only
+the ExternalSecret; the `values.yaml` beside it is the Helm values file for the chart source.
+Pools are on the flat `192.168.50.0/24` LAN and will change if stage/prod move to VLANs.
+
 ## App Of Apps Pattern
 
 Each `clusters/<env>` path contains:
@@ -156,8 +169,10 @@ Bootstrap-only secrets stay in Ansible Vault, not this repository:
 - [x] Add dev `descheduler` application
 - [x] Add dev `node-problem-detector` application
 - [ ] Sync dev and validate health for all core services
-- [ ] Promote working manifests to `stage`
-- [ ] Promote working manifests to `prod`
+- [x] Promote working manifests to `stage` (2026-12-23, all 18 dev apps; committed, not pushed)
+- [x] Promote working manifests to `prod` (2026-12-23, all 18 dev apps; committed, not pushed)
+- [ ] Create Vault paths `secret/k3s/{stage,prod}/external-dns-tsig` and `secret/k3s/{stage,prod}/grafana`, and confirm the ESO AppRole policy can read them
+- [ ] Build the stage/prod clusters (Proxmox VMs in the `systems` repo, then Ansible `k3s-cluster.yaml` and `k3s-bootstrap.yaml`)
 
 ## Additional Services Implemented In Dev
 

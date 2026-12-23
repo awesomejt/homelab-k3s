@@ -1,0 +1,21 @@
+defaultSettings:
+  defaultReplicaCount: 2
+  defaultDataPath: /var/lib/longhorn/
+
+preUpgradeChecker:
+  jobEnabled: false
+
+persistence:
+  defaultClassReplicaCount: 2
+
+ingress:
+  enabled: true
+  ingressClassName: traefik
+  host: longhorn.stage.lab
+  tls: true
+  tlsSecret: longhorn-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: longhorn.stage.lab
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"

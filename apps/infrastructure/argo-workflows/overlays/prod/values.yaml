@@ -1,0 +1,22 @@
+server:
+  enabled: true
+  extraArgs:
+    - --auth-mode=server
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-lab
+      external-dns.alpha.kubernetes.io/hostname: workflows.prod.lab
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+      traefik.ingress.kubernetes.io/router.tls: "true"
+    hosts:
+      - workflows.prod.lab
+    tls:
+      - secretName: argo-workflows-tls
+        hosts:
+          - workflows.prod.lab
+
+controller:
+  workflowNamespaces:
+    - argo

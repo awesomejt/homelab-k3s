@@ -9,26 +9,20 @@ metadata:
     argocd.argoproj.io/sync-wave: "50"
 spec:
   project: homelab-prod
-  source:
-    repoURL: https://kubernetes-sigs.github.io/headlamp/
-    chart: headlamp
-    targetRevision: 0.39.0
-    helm:
-      releaseName: headlamp
-      values: |
-        ingress:
-          enabled: true
-          ingressClassName: traefik
-          annotations:
-            kubernetes.io/ingress.class: traefik
-            traefik.ingress.kubernetes.io/router.entrypoints: websecure
-            traefik.ingress.kubernetes.io/router.tls: "true"
-            external-dns.alpha.kubernetes.io/hostname: headlamp.prod.lab
-          hosts:
-            - host: headlamp.prod.lab
-              paths:
-                - path: /
-                  type: ImplementationSpecific
+  sources:
+    - repoURL: https://kubernetes-sigs.github.io/headlamp/
+      chart: headlamp
+      targetRevision: 0.42.0
+      helm:
+        releaseName: headlamp
+        valueFiles:
+          - $values/apps/infrastructure/headlamp/overlays/prod/values.yaml
+    - repoURL: git@github.com:awesomejt/homelab-k3s.git
+      targetRevision: main
+      ref: values
+    - repoURL: git@github.com:awesomejt/homelab-k3s.git
+      targetRevision: main
+      path: apps/infrastructure/headlamp/base
   destination:
     server: https://kubernetes.default.svc
     namespace: kubernetes-dashboard

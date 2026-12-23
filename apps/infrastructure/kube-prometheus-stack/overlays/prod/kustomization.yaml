@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# values.yaml in this directory is the Helm values file for the chart source;
+# kustomize only renders the ExternalSecret, re-pointed at this env's Vault path.
+resources:
+  - ../../base
+
+patches:
+  - target:
+      group: external-secrets.io
+      kind: ExternalSecret
+      name: grafana-admin
+    patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/key
+        value: secret/k3s/prod/grafana
+      - op: replace
+        path: /spec/data/1/remoteRef/key
+        value: secret/k3s/prod/grafana
