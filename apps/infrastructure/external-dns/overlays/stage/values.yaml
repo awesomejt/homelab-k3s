@@ -36,3 +36,4 @@ extraArgs:
   - --rfc2136-tsig-keyname=$(RFC2136_TSIG_KEYNAME)
   - --rfc2136-tsig-secret=$(RFC2136_TSIG_SECRET)
   - --rfc2136-tsig-secret-alg=$(RFC2136_TSIG_SECRET_ALG)
+  - --rfc2136-tsig-axfr
