@@ -88,8 +88,22 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
    dev/stage kustomizations, or set replicas to 0. Keep the agent apps and
    LiteLLM in all three environments because they're still developed.
 
-## End state
+## End state and capacity (decided 2026-12-24)
 
-- `docker` runs Harbor, LLDAP, Traefik and Portainer only.
-- `compose` can be retired once the agent apps are in prod.
-- `docker2` keeps mdv; `worker-bee` and `open-coder` drop Docker's sample app.
+- `docker` (VM 102) is the only Compose host: Harbor, LLDAP, Traefik,
+  Portainer and mdv (moved from `docker2`). Shrink it from 16 GiB to 8 GiB
+  once the apps leave.
+- `compose` (VM 106) and `docker2` (VM 110) are retired: back each up to the
+  Synology, delete it, and remove it from pve/systems, Ansible and DNS.
+- A new small VM (about 2 GiB) runs a self-hosted GitHub Actions runner for
+  local automatic review triggers, plus the outside check on prod monitoring.
+- `worker-bee` and `open-coder` keep their own jobs and drop the sample app.
+- The reclaimed memory grows the three prod agents from 8 GiB to 16 GiB, one
+  at a time. After that, block ordinary workloads from the prod servers
+  (K3s doesn't taint them by default).
+- Add a 4th worker only with a 4th physical host or more host RAM; more VMs on
+  the same three hosts add overhead, not redundancy.
+- Every app in prod carries memory/CPU requests. Grow prod when requests
+  approach what fits with one Proxmox host down.
+- K3s VMs run with fixed memory (balloon minimum = memory). Ballooning stays
+  on for the Compose and utility VMs.
