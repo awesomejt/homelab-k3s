@@ -107,3 +107,33 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
   approach what fits with one Proxmox host down.
 - K3s VMs run with fixed memory (balloon minimum = memory; applied
   2026-12-24). Ballooning stays on for the Compose and utility VMs.
+
+## Monitoring and alerting (built 2026-12-24)
+
+- Each cluster runs its own kube-prometheus-stack (Prometheus + Grafana) from
+  this repo, labelled `cluster: dev|stage|prod`. In-cluster Alertmanager is
+  disabled; every Prometheus sends to `alerts.taylor.lan:9093`.
+- The central Alertmanager sits on the Synology, off every cluster and
+  Proxmox host, with a small Prometheus (blackbox probes of core
+  infrastructure, SNMP v3 NAS health), ntfy (`ntfy.taylor.lan`, topic
+  `homelab-alerts`) and a healthchecks.io dead-man heartbeat. Managed by
+  `infra/ansible` `nas-alerting.yaml`.
+- Planned: one Grafana in prod with the dev and stage Prometheus as data
+  sources; then drop Grafana from dev and stage.
+
+## Open items (2026-12-24)
+
+- SearXNG pilot in dev: the first Compose → K3s move.
+- Right-size the infra VMs (postgresql ×3, vault, certs, genesis, dns) from
+  8 GiB to 3–4 GiB; shrink stage; shrink `worker-bee` to 8 GiB (one reboot).
+- Retire `compose` and `docker2`; create the GitHub runner VM; grow the prod
+  agents to 16 GiB, then taint the prod servers.
+- OPNsense rule for Longhorn backups from the K3s VLANs to the Synology
+  (445 or 2049); VLAN → LAN is blocked by default.
+- Synology options still open: DNS primary on the NAS (keeping `.53`) with a
+  secondary; Harbor, LLDAP and Traefik on the NAS (keeping `.50`) to retire
+  the `docker` VM; where mdv lands.
+- Off-NAS backup: Hyper Backup to the QNAP once its admin login is recovered.
+  Cloud Sync tasks `Rachel` and `Photos` (Dropbox) are in error and OneDrive
+  needs relinking; those are the owner's to fix in DSM.
+- Tailscale for remote access (Synology VPN Server was removed).
