@@ -1,0 +1,95 @@
+# Docker Compose → K3s migration plan (2026-12-24)
+
+Status: **evaluation — nothing has moved yet.** Start once dev, stage and prod
+have run stably for a while (all three were rebuilt on their VLANs on
+2026-12-24).
+
+## What runs on Compose today
+
+| VM | Services | Notes |
+| --- | --- | --- |
+| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, LiteLLM, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), SearXNG (+ valkey, searxng-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
+| `compose` (VM 106, `.55`) | agent-testbench (api, web), agent-workbench (api, web), Traefik, sample-compose-app | Locally built images; no volumes. Both APIs use databases on `postgresql-prod`. |
+| `docker2` (VM 110, `.58`) | mdv | Serves the QNAP `Content` SMB share mounted at `/mnt/content`. |
+| `worker-bee` (VM 107, `.56`), `open-coder` (VM 104, `.54`) | sample-compose-app only | These VMs exist for other work (AI worker, OpenCode); Docker carries nothing real. |
+
+External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
+Vikunja, both agent APIs), Ollama on `.51:11434` and oMLX on the Mac mini
+`.94:8000` (Open WebUI), and LLDAP for login (Grafana, Open WebUI).
+
+## Recommendation per service
+
+### Stay on Compose
+
+| Service | Why |
+| --- | --- |
+| **Harbor** | The clusters pull images from it, so it can't depend on them. Its own Compose installer and upgrade path are the supported route. |
+| **LLDAP** | Shared login for Grafana and Open WebUI today, and the obvious directory for anything new. Like DNS and Vault, it should be up even when every cluster is down. |
+| **Traefik (`docker`)** | Still fronts Harbor and whatever stays. It becomes smaller as services leave. |
+| **Portainer** | Manages the Compose hosts through the Docker socket. Keep it for as long as Compose hosts exist. |
+| **mdv** | Single instance tied to the QNAP SMB mount; there's nothing to gain from three environments. Revisit if it needs HA or CI-driven deploys. |
+
+### Retire
+
+| Service | Why |
+| --- | --- |
+| **Prometheus (Compose)** | It scrapes only itself. Each cluster already runs kube-prometheus-stack. |
+| **Grafana (Compose)** | Its only Prometheus source is that idle instance. Export any dashboards worth keeping into the prod kube-prometheus-stack Grafana first. |
+| **sample-compose-app** ×4 | Test nginx on four VMs. |
+
+### Move to K3s
+
+Ordered from easiest to hardest. Each one goes through dev → stage → prod.
+
+| # | Service | Shape in K3s | State to migrate | Notes |
+| --- | --- | --- | --- | --- |
+| 1 | **SearXNG** (+ valkey, searxng-mcp) | Deployments; valkey as a cache with no PVC | none (settings file → ConfigMap) | Good pilot: stateless, used by Hermes. |
+| 2 | **agent-testbench / agent-workbench** | Deployment per api/web | none (DB is external) | Already designed for envs (`password_dev`/`password_stage` in Vault, `APP_ENV`). Needs images in Harbor and per-env databases on the env's PostgreSQL. The best fit for the dev → stage → prod flow. |
+| 3 | **LiteLLM** | Deployment | none (config → ConfigMap, keys → ESO) | DB on the env's PostgreSQL. Needs firewall rules to the LLM backends. |
+| 4 | **pgAdmin** | Deployment + small PVC | 428 KB | Prod only once promoted; it's an admin tool. |
+| 5 | **Vikunja** | Deployment + PVC for files | 2 MB files; DB already on PostgreSQL | |
+| 6 | **n8n** | Deployment + PVC | 11 MB (SQLite today) | Switch to PostgreSQL as part of the move. |
+| 7 | **Qdrant** (+ qdrant-mcp) | StatefulSet + Longhorn PVC | 5 MB | Needed before AnythingLLM and Open WebUI. |
+| 8 | **AnythingLLM** | Deployment + PVC | 2 MB | Depends on Qdrant and LiteLLM. |
+| 9 | **Open WebUI** | Deployment + PVC | 890 MB | Depends on LiteLLM, Qdrant and LLDAP; the biggest data copy. Move it last. |
+
+## Prerequisites before the first move
+
+1. **GitOps layout:** add `apps/workloads/<app>/{base,overlays/dev,stage,prod}`
+   and an Argo CD app per env, matching the existing infrastructure apps.
+2. **Images:** custom images (agent-testbench, agent-workbench) built and
+   pushed to Harbor by CI, plus a pull secret per cluster from Vault via ESO.
+   Clusters already reach Harbor on `192.168.50.50:443`.
+3. **Firewall (OPNsense):** allow each K3s VLAN to reach what its apps need
+   and nothing more: LLDAP `.50:3890`, Ollama `.51:11434`, oMLX `.94:8000`
+   (and `.93:8090` if the MacBook is used), and the env's PostgreSQL (already
+   allowed).
+4. **Databases:** create the app databases and roles on `postgresql-dev` and
+   `postgresql-stage` (via `postgres-app-db.yaml` / `postgresql_databases`),
+   so lower environments never touch prod data.
+5. **Names and TLS:** keep the user-facing `*.taylor.lan` names. In dev and
+   stage, apps live at `<app>.dev.lab` / `<app>.stage.lab`. At prod cutover, add
+   the `taylor.lan` host to the prod ingress (wildcard cert from
+   `infra/traefik/wildcard-tls` via ESO) and repoint the CNAME from
+   `docker.taylor.lan` to the prod ingress.
+6. **Backups:** Longhorn recurring backups to the Synology before any
+   stateful app (n8n, Vikunja, Qdrant, Open WebUI) goes to prod.
+
+## Per-service promotion flow
+
+1. **Dev:** deploy with fresh or sample data; fix manifests until healthy.
+2. **Stage:** deploy with a copy of the prod data (rsync `/opt/<app>` into the
+   PVC; restore a `pg_dump` into `postgresql-stage`). Run the real workflow.
+3. **Prod cutover:** stop the Compose service, copy final data, start in prod,
+   repoint the `taylor.lan` CNAME, and verify. Keep the Compose data for a week
+   for rollback (`docker compose up -d` and revert the CNAME).
+4. **Scale down lower envs:** once a service is stable in prod, drop heavy,
+   personal-use apps (Open WebUI, AnythingLLM, Qdrant, n8n, pgAdmin) from the
+   dev/stage kustomizations, or set replicas to 0. Keep the agent apps and
+   LiteLLM in all three environments because they're still developed.
+
+## End state
+
+- `docker` runs Harbor, LLDAP, Traefik and Portainer only.
+- `compose` can be retired once the agent apps are in prod.
+- `docker2` keeps mdv; `worker-bee` and `open-coder` drop Docker's sample app.
