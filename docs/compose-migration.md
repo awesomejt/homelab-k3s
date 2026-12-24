@@ -11,7 +11,7 @@ have run stably for a while (all three were rebuilt on their VLANs on
 | `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, LiteLLM, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), SearXNG (+ valkey, searxng-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
 | `compose` (VM 106, `.55`) | agent-testbench (api, web), agent-workbench (api, web), Traefik, sample-compose-app | Locally built images; no volumes. Both APIs use databases on `postgresql-prod`. |
 | `docker2` (VM 110, `.58`) | mdv | Serves the QNAP `Content` SMB share mounted at `/mnt/content`. |
-| `worker-bee` (VM 107, `.56`), `open-coder` (VM 104, `.54`) | sample-compose-app only | These VMs exist for other work (AI worker, OpenCode); Docker carries nothing real. |
+| `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
 Vikunja, both agent APIs), Ollama on `.51:11434` and oMLX on the Mac mini
@@ -97,7 +97,7 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
   Synology, delete it, and remove it from pve/systems, Ansible and DNS.
 - A new small VM (about 2 GiB) runs a self-hosted GitHub Actions runner for
   local automatic review triggers, plus the outside check on prod monitoring.
-- `worker-bee` and `open-coder` keep their own jobs and drop the sample app.
+- `worker-bee` is the single AI agent VM (`open-coder` retired 2026-12-24); it drops the sample app and shrinks to 8 GiB.
 - The reclaimed memory grows the three prod agents from 8 GiB to 16 GiB, one
   at a time. After that, block ordinary workloads from the prod servers
   (K3s doesn't taint them by default).
