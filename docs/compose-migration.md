@@ -105,5 +105,6 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
   the same three hosts add overhead, not redundancy.
 - Every app in prod carries memory/CPU requests. Grow prod when requests
   approach what fits with one Proxmox host down.
-- K3s VMs run with fixed memory (balloon minimum = memory). Ballooning stays
+- Recommended, pending approval: K3s VMs run with fixed memory (balloon
+  minimum = memory). Ballooning stays
   on for the Compose and utility VMs.
