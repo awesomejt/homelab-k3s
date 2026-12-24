@@ -15,3 +15,6 @@ spec:
     logs:
       general:
         level: INFO
+    service:
+      annotations:
+        metallb.io/loadBalancerIPs: "192.168.20.200"
