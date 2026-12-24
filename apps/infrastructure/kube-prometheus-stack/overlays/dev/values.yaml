@@ -16,6 +16,14 @@ grafana:
       cert-manager.io/cluster-issuer: letsencrypt-lab
 
 prometheus:
+  prometheusSpec:
+    externalLabels:
+      cluster: dev
+    additionalAlertManagerConfigs:
+      - scheme: http
+        api_version: v2
+        static_configs:
+          - targets: ["alerts.taylor.lan:9093"]
   ingress:
     enabled: true
     ingressClassName: traefik
@@ -28,15 +36,17 @@ prometheus:
     annotations:
       cert-manager.io/cluster-issuer: letsencrypt-lab
 
+# Alerts go to the central Alertmanager on the Synology (alerts.taylor.lan),
+# which routes them to ntfy. No in-cluster Alertmanager.
 alertmanager:
-  ingress:
-    enabled: true
-    ingressClassName: traefik
-    hosts:
-      - alertmanager.dev.lab
-    tls:
-      - secretName: alertmanager-tls
-        hosts:
-          - alertmanager.dev.lab
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt-lab
+  enabled: false
+
+# K3s runs the controller-manager, scheduler and kube-proxy inside the k3s
+# binary without separate metrics endpoints, so these monitors (and their
+# always-firing "Down" alerts) don't apply.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
