@@ -1,14 +1,14 @@
 # Docker Compose → K3s migration plan (2026-12-24)
 
-SearXNG, Agent Testbench, Agent Workbench, LiteLLM, pgAdmin and Vikunja serve
-production traffic from K3s via Argo CD. Longhorn daily backups to the Synology
-over SMB are active in production.
+SearXNG, Agent Testbench, Agent Workbench, LiteLLM, pgAdmin, Vikunja, n8n and
+Qdrant (+ qdrant-mcp) serve production traffic from K3s via Argo CD. Longhorn
+daily backups to the Synology over SMB are active in production.
 
 ## What runs on Compose today
 
 | VM | Services | Notes |
 | --- | --- | --- |
-| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), n8n, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
+| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, Open WebUI, AnythingLLM, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
@@ -45,10 +45,27 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 | 3 | **LiteLLM** | Deployment | none (config → ConfigMap, keys → ESO) | Migrated. DB on each env's PostgreSQL; OPNsense rules allow LLM backends. |
 | 4 | **pgAdmin** | Deployment + small PVC | 428 KB | Migrated (prod only). Longhorn PVC + LLDAP auth. |
 | 5 | **Vikunja** | Deployment + PVC for files | 2 MB files; DB already on PostgreSQL | Migrated (dev/stage/prod). Longhorn PVC + LLDAP auth. |
-| 6 | **n8n** | Deployment + PVC | 11 MB (SQLite today) | Switch to PostgreSQL as part of the move. |
-| 7 | **Qdrant** (+ qdrant-mcp) | StatefulSet + Longhorn PVC | 5 MB | Needed before AnythingLLM and Open WebUI. |
+| 6 | **n8n** | Deployment + PVC | 11 MB (SQLite today) | Migrated (prod). Switched to PostgreSQL (`postgresql-prod`) + Longhorn PVC. |
+| 7 | **Qdrant** (+ qdrant-mcp) | StatefulSet + Longhorn PVC | 5 MB | Migrated (prod). All 3 collections migrated; callers switched to HTTPS. |
 | 8 | **AnythingLLM** | Deployment + PVC | 2 MB | Depends on Qdrant and LiteLLM. |
 | 9 | **Open WebUI** | Deployment + PVC | 890 MB | Depends on LiteLLM, Qdrant and LLDAP; the biggest data copy. Move it last. |
+
+## n8n and Qdrant on K3s
+
+- **n8n:** runs in prod K3s (`n8n.prod.lab` and `n8n.taylor.lan`) backed by a
+  dedicated `n8n` PostgreSQL database on `postgresql-prod` (207 tables
+  initialized; old SQLite DB had 0 workflows/credentials and `/opt/n8n/data` is
+  retained for rollback) plus a 1 GiB Longhorn PVC (`n8n-data`). Secrets live
+  in Vault at `secret/k3s/prod/n8n` and `n8n-tls`. Docker `n8n.service` is
+  stopped and disabled.
+- **Qdrant (+ qdrant-mcp):** runs in prod K3s (`qdrant.prod.lab`,
+  `qdrant.taylor.lan`, `mcp-qdrant.prod.lab`, `mcp-qdrant.taylor.lan`) as a
+  StatefulSet with a 5 GiB Longhorn PVC (`storage-qdrant-0`) and a separate
+  `qdrant-mcp` Deployment. Migrated `/opt/qdrant/storage` (all 3 collections:
+  `hermes-memory`, `open-webui_web-search`, `openwebui_web_memory`). Updated
+  Open WebUI, AnythingLLM and the web-memory worker to
+  `https://qdrant.taylor.lan`. Docker `qdrant.service` is stopped and disabled
+  (`/opt/qdrant` retained for rollback).
 
 ## Longhorn backups, pgAdmin and Vikunja on K3s
 
