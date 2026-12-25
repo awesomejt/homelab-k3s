@@ -9,7 +9,6 @@ Compose. The three K3s environments were rebuilt on their VLANs on 2026-12-24.
 | --- | --- | --- |
 | `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, LiteLLM, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), SearXNG (+ valkey, searxng-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
 | `compose` (VM 106, `.55`) | agent-testbench (api, web), agent-workbench (api, web), Traefik, sample-compose-app | Locally built images. Both APIs use databases on `postgresql-prod`. Each app has a separate migration container that exited successfully. |
-| `docker2` (VM 110, `.58`) | mdv | Serves the QNAP `Content` SMB share mounted at `/mnt/content`. |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
@@ -77,7 +76,7 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 
 mdv reads regular filesystem paths from `MDV_ROOTS`. Its default polling
 mode detects changes on SMB shares, and the current deployment leaves
-`MDV_WRITABLE_ROOTS` empty. The locally tagged `mdv:e6a8689` on `docker2`
+`MDV_WRITABLE_ROOTS` empty. The locally tagged `mdv:e6a8689` now
 serves `content=/data/mnt/content` from QNAP `//192.168.50.4/Content`.
 The Synology's local `/volume1/Content` contains different data.
 
@@ -92,14 +91,12 @@ already reach QNAP TCP 445, while the dev node and the tested stage and prod
 servers and workers timed out. Dev currently has only the Longhorn CSI driver.
 Revisit SMB CSI if more K3s workloads need direct access to existing SMB shares.
 
-For a Synology pilot, use the Ansible controller and Vault for NAS privileges
-and mount credentials. Stage a persistent read-only QNAP mount and verify that
-the container's UID/GID can read it after a remount or NAS restart. Publish
-the existing mdv build to Harbor or transfer the verified image. Keep the
-viewer on the trusted LAN because mdv has no authentication. Verify TLS,
-allowed hosts, content and file updates before switching `mdv.taylor.lan`.
-Keep `docker2` available through the rollback window and back it up before
-retirement.
+On 2026-12-24, mdv moved to Synology Container Manager at
+`https://mdv.taylor.lan` using its existing address `192.168.50.58`. Ansible
+`nas-mdv.yaml` manages the service and its read-only SMB 3.0 mount. The
+staging and final checks confirmed TLS, the same directory entries and
+matching sample Markdown bytes. VM 110 was removed after verification of the
+VMA archive in `proxmox-shared:dump/retired-docker2-20261224/`.
 
 ## Prerequisites for further moves
 
@@ -145,8 +142,8 @@ retirement.
   logins, backups and restore can be verified independently of K3s. Keep
   Portainer while it manages the remaining Docker hosts. Right-size VM
   102 after application cutovers if these services still need it.
-- `compose` (VM 106) and `docker2` (VM 110) are retired: back each up to the
-  Synology, delete it, and remove it from pve/systems, Ansible and DNS.
+- Retire `compose` (VM 106) after the agent apps migrate. Back it up to the
+  Synology before removing it and updating inventories.
 - A new small VM (about 2 GiB) runs a self-hosted GitHub Actions runner for
   local automatic review triggers, plus the outside check on prod monitoring.
 - `worker-bee` is the single AI agent VM (`open-coder` retired 2026-12-24); it drops the sample app and shrinks to 8 GiB.
@@ -176,10 +173,10 @@ retirement.
 ## Open items (2026-12-24)
 
 - Reconcile the validated SearXNG pilot through dev Argo CD, then promote to
-  stage. In parallel, stage the QNAP mount and mdv on the Synology.
+  stage.
 - Right-size the infra VMs (postgresql ×3, vault, certs, genesis, dns) from
   8 GiB to 3–4 GiB; shrink stage; shrink `worker-bee` to 8 GiB (one reboot).
-- Retire `compose` and `docker2`; create the GitHub runner VM; grow the prod
+- Retire `compose`; create the GitHub runner VM; grow the prod
   agents to 16 GiB, then taint the prod servers.
 - OPNsense rule for Longhorn backups from the K3s VLANs to the Synology
   (445 or 2049); VLAN → LAN is blocked by default.
