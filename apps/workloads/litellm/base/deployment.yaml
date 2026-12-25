@@ -63,7 +63,7 @@ spec:
               port: http
             initialDelaySeconds: 10
             periodSeconds: 5
-            failureThreshold: 36
+            failureThreshold: 96
           livenessProbe:
             httpGet:
               path: /health/liveliness
