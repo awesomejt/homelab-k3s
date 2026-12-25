@@ -9,7 +9,6 @@ all three environments.
 | VM | Services | Notes |
 | --- | --- | --- |
 | `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, LiteLLM, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), SearXNG (+ valkey, searxng-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
-| `compose` (VM 106, `.55`) | Traefik, sample-compose-app | Traefik forwards the four former application routes to K3s for clients with cached DNS. |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
@@ -33,7 +32,7 @@ Vikunja, both agent APIs), Ollama on `.51:11434` and oMLX on the Mac mini
 | --- | --- |
 | **Prometheus (Compose)** | It scrapes only itself. Each cluster already runs kube-prometheus-stack. |
 | **Grafana (Compose)** | Its only Prometheus source is that idle instance. Export any dashboards worth keeping into the prod kube-prometheus-stack Grafana first. |
-| **sample-compose-app** ×4 | Test nginx on four VMs. |
+| **sample-compose-app** | Test nginx on the remaining Docker hosts. The instance on VM 106 was retired with the VM. |
 
 ### Move to K3s
 
@@ -75,26 +74,26 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 
 ## Agent Testbench and Agent Workbench migration
 
-- The dev, stage and prod Applications are Synced and Healthy. The live
-  Applications reference the published `gitops/agent-apps` branch. Once the
-  change lands in `main`, the environment root Applications can own the
-  child definitions and move them to `main`.
+- The `gitops/agent-apps` branch was merged into `main`. The dev, stage
+  and prod root Applications now own the agent app Applications, which
+  track `main`.
 - The overlays pin Harbor image digests. The production rollout reused the
   running application and migration images. The Testbench SQL files are from
   revision `e791ce5` and run in a transaction with `ON_ERROR_STOP`. Argo CD
   runs both migration Jobs after External Secrets and before the Deployments.
   Each environment uses its existing PostgreSQL 19 databases and its own
   credentials under `secret/k3s/<env>/`.
-- All four `taylor.lan` names now point to the production ingress at
-  `192.168.40.200`. The old Compose units are stopped and disabled. For
-  cached DNS, Traefik on `compose` forwards the four hosts to that ingress
-  via `/opt/traefik/dynamic/agent-apps-k3s-cutover.yaml`.
+- All four `taylor.lan` names and the former `compose.taylor.lan` target now
+  resolve to the production ingress at `192.168.40.200`. VM 106 and its disks
+  were reclaimed after backup verification. The consolidated Docker host
+  served the original `.55` address temporarily for cached DNS clients.
 - The pre-cutover database archives are on `postgresql-prod` under
   `/var/backups/postgresql/agent-apps-k3s-20261225T003620Z/`. Both passed
-  `pg_restore --list`. For an application rollback, start the original
-  Compose units, remove the temporary forwarding rule, and restore the
-  original DNS CNAMEs to `compose.taylor.lan`. Both runtimes use the same
-  production databases.
+  `pg_restore --list`. The VMA backup for VM 106 is
+  `proxmox-shared:dump/retired-compose-20261224/vzdump-qemu-106-2026_12_24-17_51_10.vma.zst`.
+  For a Compose rollback, restore the VM with an isolated NIC or an unused
+  address, start the original units, then repoint the four service CNAMEs.
+  Both runtimes use the same production databases.
 
 ## mdv placement
 
@@ -166,8 +165,6 @@ VMA archive in `proxmox-shared:dump/retired-docker2-20261224/`.
   logins, backups and restore can be verified independently of K3s. Keep
   Portainer while it manages the remaining Docker hosts. Right-size VM
   102 after application cutovers if these services still need it.
-- Retire `compose` (VM 106) once the DNS fallback is no longer needed. Back
-  it up to the Synology before removing it and updating inventories.
 - A new small VM (about 2 GiB) runs a self-hosted GitHub Actions runner for
   local automatic review triggers, plus the outside check on prod monitoring.
 - `worker-bee` is the single AI agent VM (`open-coder` retired 2026-12-24); it drops the sample app and shrinks to 8 GiB.
@@ -200,7 +197,7 @@ VMA archive in `proxmox-shared:dump/retired-docker2-20261224/`.
   stage.
 - Right-size the infra VMs (postgresql ×3, vault, certs, genesis, dns) from
   8 GiB to 3–4 GiB; shrink stage; shrink `worker-bee` to 8 GiB (one reboot).
-- Retire `compose`; create the GitHub runner VM; grow the prod
+- Create the GitHub runner VM and grow the prod
   agents to 16 GiB, then taint the prod servers.
 - OPNsense rule for Longhorn backups from the K3s VLANs to the Synology
   (445 or 2049); VLAN → LAN is blocked by default.
