@@ -23,3 +23,4 @@ resources:
   - searxng.yaml
   - agent-apps.yaml
   - litellm.yaml
+  - vikunja.yaml

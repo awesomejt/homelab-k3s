@@ -1,0 +1,24 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: vikunja-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: vikunja-http
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`kanban.taylor.lan`) || Host(`kanban.prod.lab`)
+      kind: Rule
+      middlewares:
+        - name: vikunja-https
+      services:
+        - name: noop@internal
+          kind: TraefikService

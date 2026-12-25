@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vikunja
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: kanban.stage.lab
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: kanban.stage.lab
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: vikunja
+                port:
+                  name: http
+  tls:
+    - hosts:
+        - kanban.stage.lab
+      secretName: vikunja-tls
