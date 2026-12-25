@@ -1,0 +1,24 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: litellm-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: litellm-http
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`litellm.taylor.lan`)
+      kind: Rule
+      middlewares:
+        - name: litellm-https
+      services:
+        - name: noop@internal
+          kind: TraefikService
