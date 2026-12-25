@@ -1,0 +1,121 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atb-api
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: atb-api.stage.lab
+    traefik.ingress.kubernetes.io/router.middlewares: agent-apps-atb-cors@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: atb-api.stage.lab
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: atb-api
+            port:
+              name: http
+  tls:
+  - hosts:
+    - atb-api.stage.lab
+    secretName: atb-api-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atb-web
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: atb-web.stage.lab
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: atb-web.stage.lab
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: atb-web
+            port:
+              name: http
+  tls:
+  - hosts:
+    - atb-web.stage.lab
+    secretName: atb-web-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: awb-api
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: awb-api.stage.lab
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: awb-api.stage.lab
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: awb-api
+            port:
+              name: http
+  tls:
+  - hosts:
+    - awb-api.stage.lab
+    secretName: awb-api-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: awb-web
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: awb-web.stage.lab
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: awb-web.stage.lab
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: awb-web
+            port:
+              name: http
+  tls:
+  - hosts:
+    - awb-web.stage.lab
+    secretName: awb-web-tls
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: atb-cors
+spec:
+  headers:
+    accessControlAllowOriginList:
+    - https://atb-web.stage.lab
+    accessControlAllowMethods:
+    - GET
+    - HEAD
+    - POST
+    - OPTIONS
+    accessControlAllowHeaders:
+    - Content-Type
+    addVaryHeader: true

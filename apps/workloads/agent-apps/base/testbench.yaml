@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atb-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: atb-api
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: agent-apps-registry
+      containers:
+      - name: atb-api
+        image: harbor.taylor.lan/ci/agent-testbench-api@sha256:b901f5993207a5e979f2640de4d832bff0f1fc117fec0fb6689ad57c8fa7c9c7
+        ports:
+        - name: http
+          containerPort: 5000
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: agent-testbench
+              key: database-url
+        readinessProbe:
+          httpGet: &id002
+            path: /health
+            port: http
+        startupProbe:
+          httpGet: *id002
+          failureThreshold: 30
+          periodSeconds: 2
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atb-api
+spec:
+  selector:
+    app.kubernetes.io/name: atb-api
+  ports:
+  - name: http
+    port: 5000
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atb-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: atb-web
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: agent-apps-registry
+      containers:
+      - name: atb-web
+        image: harbor.taylor.lan/ci/agent-testbench-web@sha256:098c1ec833b9481884f5c321a6cfb80708f30edd8dae6926ac09817c8e5128f0
+        ports:
+        - name: http
+          containerPort: 3000
+        readinessProbe:
+          httpGet: &id002
+            path: /
+            port: http
+        startupProbe:
+          httpGet: *id002
+          failureThreshold: 30
+          periodSeconds: 2
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atb-web
+spec:
+  selector:
+    app.kubernetes.io/name: atb-web
+  ports:
+  - name: http
+    port: 3000
+    targetPort: http

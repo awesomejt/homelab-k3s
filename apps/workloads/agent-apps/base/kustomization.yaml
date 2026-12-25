@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- testbench.yaml
+- workbench.yaml
+- migrations.yaml
+configMapGenerator:
+- name: testbench-migrations
+  files:
+  - testbench-sql/001_create_runs.sql
+  - testbench-sql/002_add_grading_columns.sql
+  - testbench-sql/003_add_suite_support.sql
+  - testbench-sql/004_add_output_text.sql
+  options:
+    annotations:
+      argocd.argoproj.io/sync-wave: '-2'

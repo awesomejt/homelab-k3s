@@ -1,0 +1,96 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: atb-migrate
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: '-1'
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: agent-apps-registry
+      containers:
+      - name: migrate
+        image: postgres@sha256:8ff36f3c66371cba71d20ceedccfc3de9669a68737607888c4ef0af93abe8e39
+        command:
+        - bash
+        - -c
+        - |
+          set -euo pipefail
+          args=()
+          for file in /migrations/*.sql; do
+            args+=(-f "$file")
+          done
+          psql "$DATABASE_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --single-transaction "${args[@]}"
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: agent-testbench
+              key: database-url
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
+        - name: sql
+          mountPath: /migrations
+          readOnly: true
+      restartPolicy: Never
+      volumes:
+      - name: sql
+        configMap:
+          name: testbench-migrations
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: awb-migrate
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: '-1'
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: agent-apps-registry
+      containers:
+      - name: migrate
+        image: harbor.taylor.lan/ci/agent-workbench-migrations@sha256:63a0d830279adc481920adf8f0403722f2d08b81108086dbb0e5e7a2d3e8dd0d
+        command:
+        - uv
+        - run
+        - alembic
+        - upgrade
+        - head
+        env:
+        - name: APP_ENV
+          value: dev
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: agent-workbench
+              key: database-url
+        - name: SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: agent-workbench
+              key: secret-key
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 512Mi
+      restartPolicy: Never
