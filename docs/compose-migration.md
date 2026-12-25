@@ -1,13 +1,14 @@
 # Docker Compose → K3s migration plan (2026-12-24)
 
-SearXNG, Agent Testbench, Agent Workbench and LiteLLM serve production
-traffic from K3s. Argo CD manages all four workloads in dev, stage and prod.
+SearXNG, Agent Testbench, Agent Workbench, LiteLLM, pgAdmin and Vikunja serve
+production traffic from K3s via Argo CD. Longhorn daily backups to the Synology
+over SMB are active in production.
 
 ## What runs on Compose today
 
 | VM | Services | Notes |
 | --- | --- | --- |
-| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
+| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), n8n, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
@@ -42,12 +43,33 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 | 1 | **SearXNG** (+ valkey, searxng-mcp) | Deployments; valkey as a cache with no PVC | none (settings file → ConfigMap) | Migrated. Used by Hermes, Open WebUI and the web-memory worker. |
 | 2 | **agent-testbench / agent-workbench** | Deployment per api/web | none (DB is external) | Migrated. Argo CD runs the database migration Jobs against each environment's PostgreSQL before its API and web Deployments. |
 | 3 | **LiteLLM** | Deployment | none (config → ConfigMap, keys → ESO) | Migrated. DB on each env's PostgreSQL; OPNsense rules allow LLM backends. |
-| 4 | **pgAdmin** | Deployment + small PVC | 428 KB | Prod only once promoted; it's an admin tool. |
-| 5 | **Vikunja** | Deployment + PVC for files | 2 MB files; DB already on PostgreSQL | |
+| 4 | **pgAdmin** | Deployment + small PVC | 428 KB | Migrated (prod only). Longhorn PVC + LLDAP auth. |
+| 5 | **Vikunja** | Deployment + PVC for files | 2 MB files; DB already on PostgreSQL | Migrated (dev/stage/prod). Longhorn PVC + LLDAP auth. |
 | 6 | **n8n** | Deployment + PVC | 11 MB (SQLite today) | Switch to PostgreSQL as part of the move. |
 | 7 | **Qdrant** (+ qdrant-mcp) | StatefulSet + Longhorn PVC | 5 MB | Needed before AnythingLLM and Open WebUI. |
 | 8 | **AnythingLLM** | Deployment + PVC | 2 MB | Depends on Qdrant and LiteLLM. |
 | 9 | **Open WebUI** | Deployment + PVC | 890 MB | Depends on LiteLLM, Qdrant and LLDAP; the biggest data copy. Move it last. |
+
+## Longhorn backups, pgAdmin and Vikunja on K3s
+
+- **Longhorn prod backups:** OPNsense (`opnsense.yaml`) allows all K3s VLANs
+  to reach Synology SMB (`192.168.50.10:445`), LLDAP (`192.168.50.50:3890`)
+  and Ollama (`192.168.50.51:11434`). Longhorn prod's `default` `BackupTarget`
+  points to `cifs://192.168.50.10/Backups/k3s-longhorn/prod` with credentials
+  from Vault (`secret/k3s/prod/longhorn-backup`), and `RecurringJob/daily-backup`
+  backs up the `default` volume group daily at 03:00 UTC (retain 7).
+- **pgAdmin:** runs in prod K3s (`pgadmin.prod.lab` and `pgadmin.taylor.lan`)
+  with a 1 GiB Longhorn PVC (`pgadmin-data`) populated with the migrated
+  `pgadmin4.db`, unprivileged port `8080`, LLDAP auth (`192.168.50.50:3890`),
+  and secrets from `secret/k3s/prod/pgadmin`. Docker `pgadmin.service` is
+  stopped and disabled (`/opt/pgadmin` retained for rollback).
+- **Vikunja:** runs in dev (`kanban.dev.lab`), stage (`kanban.stage.lab`),
+  and prod (`kanban.prod.lab` and `kanban.taylor.lan`) with a 1 GiB Longhorn
+  PVC (`vikunja-files`), per-environment PostgreSQL databases, LLDAP auth,
+  and secrets from `secret/k3s/<env>/vikunja`. Pre-cutover prod DB archive is
+  at `/var/backups/postgresql/vikunja-k3s-20261225T045323Z/vikunja.dump`
+  (verified with `pg_restore --list`). Docker `vikunja.service` is stopped and
+  disabled (`/opt/vikunja` retained for rollback).
 
 ## LiteLLM on K3s
 
@@ -224,8 +246,6 @@ VMA archive in `proxmox-shared:dump/retired-docker2-20261224/`.
   8 GiB to 3–4 GiB; shrink stage; shrink `worker-bee` to 8 GiB (one reboot).
 - Create the GitHub runner VM and grow the prod
   agents to 16 GiB, then taint the prod servers.
-- OPNsense rule for Longhorn backups from the K3s VLANs to the Synology
-  (445 or 2049); VLAN → LAN is blocked by default.
 - Evaluate Harbor, LLDAP and Traefik on the Synology (keeping `.50`) to
   retire the `docker` VM. DNS primary on the NAS (keeping `.53`) with a
   secondary remains a separate option.
