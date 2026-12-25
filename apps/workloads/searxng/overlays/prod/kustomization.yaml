@@ -5,3 +5,4 @@ resources:
   - ../../base
   - ingress.yaml
   - tls-secret.yaml
+  - https-redirect.yaml

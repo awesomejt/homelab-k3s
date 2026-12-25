@@ -1,0 +1,24 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: searxng-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: searxng-http
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`search.taylor.lan`) || Host(`mcp-searxng.taylor.lan`)
+      kind: Rule
+      middlewares:
+        - name: searxng-https
+      services:
+        - name: noop@internal
+          kind: TraefikService
