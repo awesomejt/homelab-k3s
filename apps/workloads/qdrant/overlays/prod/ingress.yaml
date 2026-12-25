@@ -1,0 +1,71 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: qdrant
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: qdrant.taylor.lan
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: qdrant
+                port:
+                  name: http
+    - host: mcp-qdrant.taylor.lan
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: qdrant-mcp
+                port:
+                  name: mcp
+  tls:
+    - hosts:
+        - qdrant.taylor.lan
+        - mcp-qdrant.taylor.lan
+      secretName: qdrant-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: qdrant-lab
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: qdrant.prod.lab,mcp-qdrant.prod.lab
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: qdrant.prod.lab
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: qdrant
+                port:
+                  name: http
+    - host: mcp-qdrant.prod.lab
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: qdrant-mcp
+                port:
+                  name: mcp
+  tls:
+    - hosts:
+        - qdrant.prod.lab
+        - mcp-qdrant.prod.lab
+      secretName: qdrant-lab-tls

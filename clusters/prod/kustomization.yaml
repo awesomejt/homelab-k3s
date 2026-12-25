@@ -25,3 +25,5 @@ resources:
   - litellm.yaml
   - pgadmin.yaml
   - vikunja.yaml
+  - n8n.yaml
+  - qdrant.yaml

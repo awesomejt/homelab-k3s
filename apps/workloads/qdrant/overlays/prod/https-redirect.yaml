@@ -1,0 +1,24 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: qdrant-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: qdrant-http
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`qdrant.taylor.lan`) || Host(`mcp-qdrant.taylor.lan`) || Host(`qdrant.prod.lab`) || Host(`mcp-qdrant.prod.lab`)
+      kind: Rule
+      middlewares:
+        - name: qdrant-https
+      services:
+        - name: noop@internal
+          kind: TraefikService

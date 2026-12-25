@@ -1,0 +1,24 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: n8n-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: n8n-http
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`n8n.taylor.lan`) || Host(`n8n.prod.lab`)
+      kind: Rule
+      middlewares:
+        - name: n8n-https
+      services:
+        - name: noop@internal
+          kind: TraefikService

@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qdrant-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: qdrant-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: qdrant-mcp
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: qdrant-mcp
+          image: ghcr.io/astral-sh/uv@sha256:58683a39536f1f4ed2e1dd79cf155edccfb47731aba8964bd0312aac942126cf
+          args:
+            - uvx
+            - mcp-server-qdrant
+            - --transport
+            - streamable-http
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: FASTMCP_SERVER_HOST
+              value: "0.0.0.0"
+            - name: FASTMCP_SERVER_PORT
+              value: "8000"
+            - name: QDRANT_URL
+              value: "http://qdrant:6333"
+            - name: COLLECTION_NAME
+              value: "hermes-memory"
+            - name: EMBEDDING_MODEL
+              value: "sentence-transformers/all-MiniLM-L6-v2"
+            - name: HOME
+              value: "/tmp"
+            - name: UV_CACHE_DIR
+              value: "/tmp/uv-cache"
+            - name: FASTEMBED_CACHE_PATH
+              value: "/tmp/fastembed"
+          ports:
+            - name: mcp
+              containerPort: 8000
+          startupProbe:
+            tcpSocket:
+              port: mcp
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 48
+          livenessProbe:
+            tcpSocket:
+              port: mcp
+            periodSeconds: 15
+            timeoutSeconds: 5
+          readinessProbe:
+            tcpSocket:
+              port: mcp
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
