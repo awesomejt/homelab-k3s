@@ -1,14 +1,15 @@
 # Docker Compose → K3s migration plan (2026-12-24)
 
-The SearXNG stack is running as a dev pilot. Production traffic still uses
-Compose. The three K3s environments were rebuilt on their VLANs on 2026-12-24.
+The SearXNG stack is running as a dev pilot. Agent Testbench and Agent
+Workbench serve production traffic from K3s and are managed by Argo CD in
+all three environments.
 
 ## What runs on Compose today
 
 | VM | Services | Notes |
 | --- | --- | --- |
 | `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, LiteLLM, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), SearXNG (+ valkey, searxng-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
-| `compose` (VM 106, `.55`) | agent-testbench (api, web), agent-workbench (api, web), Traefik, sample-compose-app | Locally built images. Both APIs use databases on `postgresql-prod`. Each app has a separate migration container that exited successfully. |
+| `compose` (VM 106, `.55`) | Traefik, sample-compose-app | Traefik forwards the four former application routes to K3s for clients with cached DNS. |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
@@ -41,7 +42,7 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 | # | Service | Shape in K3s | State to migrate | Notes |
 | --- | --- | --- | --- | --- |
 | 1 | **SearXNG** (+ valkey, searxng-mcp) | Deployments; valkey as a cache with no PVC | none (settings file → ConfigMap) | Good pilot: stateless, used by Hermes. |
-| 2 | **agent-testbench / agent-workbench** | Deployment per api/web | none (DB is external) | Publish API, web and migration images to Harbor. Run each migration as a Job against that environment's PostgreSQL before rolling out the corresponding API. Existing environment settings use `password_dev`/`password_stage` in Vault and `APP_ENV`. |
+| 2 | **agent-testbench / agent-workbench** | Deployment per api/web | none (DB is external) | Migrated. Argo CD runs the database migration Jobs against each environment's PostgreSQL before its API and web Deployments. |
 | 3 | **LiteLLM** | Deployment | none (config → ConfigMap, keys → ESO) | DB on the env's PostgreSQL. Needs firewall rules to the LLM backends. |
 | 4 | **pgAdmin** | Deployment + small PVC | 428 KB | Prod only once promoted; it's an admin tool. |
 | 5 | **Vikunja** | Deployment + PVC for files | 2 MB files; DB already on PostgreSQL | |
@@ -71,6 +72,29 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
   then verify a search from Open WebUI and Hermes before stopping the Compose
   stack. For rollback, restore the prior DNS and Open WebUI endpoint and start
   the original stack if it was stopped.
+
+## Agent Testbench and Agent Workbench migration
+
+- The dev, stage and prod Applications are Synced and Healthy. The live
+  Applications reference the published `gitops/agent-apps` branch. Once the
+  change lands in `main`, the environment root Applications can own the
+  child definitions and move them to `main`.
+- The overlays pin Harbor image digests. The production rollout reused the
+  running application and migration images. The Testbench SQL files are from
+  revision `e791ce5` and run in a transaction with `ON_ERROR_STOP`. Argo CD
+  runs both migration Jobs after External Secrets and before the Deployments.
+  Each environment uses its existing PostgreSQL 19 databases and its own
+  credentials under `secret/k3s/<env>/`.
+- All four `taylor.lan` names now point to the production ingress at
+  `192.168.40.200`. The old Compose units are stopped and disabled. For
+  cached DNS, Traefik on `compose` forwards the four hosts to that ingress
+  via `/opt/traefik/dynamic/agent-apps-k3s-cutover.yaml`.
+- The pre-cutover database archives are on `postgresql-prod` under
+  `/var/backups/postgresql/agent-apps-k3s-20261225T003620Z/`. Both passed
+  `pg_restore --list`. For an application rollback, start the original
+  Compose units, remove the temporary forwarding rule, and restore the
+  original DNS CNAMEs to `compose.taylor.lan`. Both runtimes use the same
+  production databases.
 
 ## mdv placement
 
@@ -102,9 +126,9 @@ VMA archive in `proxmox-shared:dump/retired-docker2-20261224/`.
 
 1. **GitOps layout:** add `apps/workloads/<app>/{base,overlays/dev,stage,prod}`
    and an Argo CD app per env, matching the existing infrastructure apps.
-2. **Images:** custom images (agent-testbench, agent-workbench) built and
-   pushed to Harbor by CI, plus a pull secret per cluster from Vault via ESO.
-   Clusters already reach Harbor on `192.168.50.50:443`.
+2. **Images:** the agent app release images are in Harbor and pulled through
+   a project-scoped robot account from Vault via ESO. The K3s nodes use
+   `k3s-harbor-trust.yaml` to trust Harbor's internal CA over HTTPS.
 3. **Firewall (OPNsense):** allow each K3s VLAN to reach what its apps need
    and nothing more: LLDAP `.50:3890`, Ollama `.51:11434`, oMLX `.94:8000`
    (and `.93:8090` if the MacBook is used), and the env's PostgreSQL (already
@@ -142,8 +166,8 @@ VMA archive in `proxmox-shared:dump/retired-docker2-20261224/`.
   logins, backups and restore can be verified independently of K3s. Keep
   Portainer while it manages the remaining Docker hosts. Right-size VM
   102 after application cutovers if these services still need it.
-- Retire `compose` (VM 106) after the agent apps migrate. Back it up to the
-  Synology before removing it and updating inventories.
+- Retire `compose` (VM 106) once the DNS fallback is no longer needed. Back
+  it up to the Synology before removing it and updating inventories.
 - A new small VM (about 2 GiB) runs a self-hosted GitHub Actions runner for
   local automatic review triggers, plus the outside check on prod monitoring.
 - `worker-bee` is the single AI agent VM (`open-coder` retired 2026-12-24); it drops the sample app and shrinks to 8 GiB.
