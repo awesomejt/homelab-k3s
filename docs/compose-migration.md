@@ -1,14 +1,15 @@
 # Docker Compose → K3s migration plan (2026-12-24)
 
-SearXNG, Agent Testbench, Agent Workbench, LiteLLM, pgAdmin, Vikunja, n8n and
-Qdrant (+ qdrant-mcp) serve production traffic from K3s via Argo CD. Longhorn
-daily backups to the Synology over SMB are active in production.
+SearXNG, Agent Testbench, Agent Workbench, LiteLLM, pgAdmin, Vikunja, n8n,
+Qdrant (+ qdrant-mcp) and AnythingLLM serve production traffic from K3s via
+Argo CD. Longhorn daily backups to the Synology over SMB are active in
+production.
 
 ## What runs on Compose today
 
 | VM | Services | Notes |
 | --- | --- | --- |
-| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, Open WebUI, AnythingLLM, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
+| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, Open WebUI, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
@@ -47,8 +48,19 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 | 5 | **Vikunja** | Deployment + PVC for files | 2 MB files; DB already on PostgreSQL | Migrated (dev/stage/prod). Longhorn PVC + LLDAP auth. |
 | 6 | **n8n** | Deployment + PVC | 11 MB (SQLite today) | Migrated (prod). Switched to PostgreSQL (`postgresql-prod`) + Longhorn PVC. |
 | 7 | **Qdrant** (+ qdrant-mcp) | StatefulSet + Longhorn PVC | 5 MB | Migrated (prod). All 3 collections migrated; callers switched to HTTPS. |
-| 8 | **AnythingLLM** | Deployment + PVC | 2 MB | Depends on Qdrant and LiteLLM. |
+| 8 | **AnythingLLM** | Deployment + PVC | 2 MB | Migrated (prod). Uses in-cluster LiteLLM and Qdrant + Longhorn PVC. |
 | 9 | **Open WebUI** | Deployment + PVC | 890 MB | Depends on LiteLLM, Qdrant and LLDAP; the biggest data copy. Move it last. |
+
+## AnythingLLM on K3s
+
+- Runs in prod K3s (`anythingllm.prod.lab` and `anythingllm.taylor.lan`) with
+  a 2 GiB Longhorn PVC (`anythingllm-storage`) populated from
+  `/opt/anythingllm/storage`, talking directly to in-cluster LiteLLM
+  (`http://litellm.litellm.svc.cluster.local:4000/v1`) and Qdrant
+  (`http://qdrant.qdrant.svc.cluster.local:6333`), plus Ollama on
+  `192.168.50.51:11434`. Secrets live in Vault at `secret/k3s/prod/anythingllm`
+  and `anythingllm-tls`. Docker `anythingllm.service` is stopped and disabled
+  (`/opt/anythingllm` retained for rollback).
 
 ## n8n and Qdrant on K3s
 
