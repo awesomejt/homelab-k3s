@@ -2,14 +2,16 @@
 
 All nine planned applications (SearXNG, Agent Testbench, Agent Workbench,
 LiteLLM, pgAdmin, Vikunja, n8n, Qdrant + qdrant-mcp, AnythingLLM and
-Open WebUI) now serve production traffic from K3s via Argo CD. Longhorn daily
-backups to the Synology over SMB are active in production.
+Open WebUI) serve production traffic from K3s via Argo CD. Harbor, LLDAP and
+a minimal file-only Traefik now run on the Synology NAS at `192.168.50.50`
+(`nas-infra.yaml`), and `docker` (VM 102) is powered off and ready for backup
+and reclamation.
 
 ## What runs on Compose today
 
 | VM | Services | Notes |
 | --- | --- | --- |
-| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Harbor is 1.6 GB; Grafana is 222 MB (planned to retire once dashboards are exported). |
+| `docker` (VM 102, `.50`, powered off) | none (retired) | Harbor, LLDAP and Traefik moved to Synology (`.50` macvlan); duplicate Prometheus, Grafana, Portainer and sample-compose-app retired. Powered off for rollback safety until backed up and reclaimed. |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
@@ -50,6 +52,25 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 | 7 | **Qdrant** (+ qdrant-mcp) | StatefulSet + Longhorn PVC | 5 MB | Migrated (prod). All 3 collections migrated; callers switched to HTTPS. |
 | 8 | **AnythingLLM** | Deployment + PVC | 2 MB | Migrated (prod). Uses in-cluster LiteLLM and Qdrant + Longhorn PVC. |
 | 9 | **Open WebUI** | Deployment + PVC | 890 MB | Migrated (prod). Synced to in-cluster LiteLLM, Qdrant, SearXNG + LLDAP. |
+
+## Harbor, LLDAP and Traefik on Synology
+
+- Managed by Ansible `nas-infra.yaml` (`roles/nas-infra`) on the Synology NAS
+  (`192.168.50.10`) using the existing `lan-macvlan` network at `192.168.50.50`.
+- `nas-infra.service` runs a shared `infra-netns` container holding `.50`,
+  a minimal file-only `traefik:v3.8.3` (no Docker socket, wildcard cert from
+  Vault `secret/infra/traefik/wildcard-tls`) terminating HTTPS for
+  `harbor.taylor.lan`, `registry.taylor.lan` and `ldap.taylor.lan`, and
+  `lldap:v0.6.4` serving `:3890` (LDAP) and `:17170` (web UI) backed by
+  `postgresql-prod`.
+- `nas-harbor.service` runs Harbor `v2.16.0` from `/volume1/docker/harbor`
+  (migrated from `/opt/harbor`, 2.0 GB) connected to Traefik over an internal
+  `infra-proxy` bridge network. Pre-cutover DB backups are on
+  `postgresql-prod` under `/var/backups/postgresql/harbor-lldap-nas-20261225T063433Z/`.
+- Verified all 8 Harbor components healthy, `https://ldap.taylor.lan` HTTP 200,
+  and `:3890` reachable from LAN and K3s prod. Duplicate Compose Prometheus,
+  Grafana, Portainer and `sample-compose-app` were retired; VM 102 (`docker`)
+  is powered off intact for rollback until backed up and reclaimed.
 
 ## Open WebUI on K3s
 
@@ -294,9 +315,8 @@ VMA archive in `proxmox-shared:dump/retired-docker2-20261224/`.
   8 GiB to 3–4 GiB; shrink stage; shrink `worker-bee` to 8 GiB (one reboot).
 - Create the GitHub runner VM and grow the prod
   agents to 16 GiB, then taint the prod servers.
-- Evaluate Harbor, LLDAP and Traefik on the Synology (keeping `.50`) to
-  retire the `docker` VM. DNS primary on the NAS (keeping `.53`) with a
-  secondary remains a separate option.
+- Back up and reclaim VM 102 (`docker`, powered off after moving Harbor/LLDAP/Traefik to Synology `.50`).
+- DNS primary on the NAS (keeping `.53`) with a secondary remains a separate option.
 - Off-NAS backup: Hyper Backup to the QNAP once its admin login is recovered.
   Cloud Sync tasks `Rachel` and `Photos` (Dropbox) are in error and OneDrive
   needs relinking; those are the owner's to fix in DSM.
