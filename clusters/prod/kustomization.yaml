@@ -27,3 +27,4 @@ resources:
   - vikunja.yaml
   - n8n.yaml
   - qdrant.yaml
+  - anythingllm.yaml

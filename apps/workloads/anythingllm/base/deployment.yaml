@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: anythingllm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: anythingllm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: anythingllm
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: anythingllm
+          image: mintplexlabs/anythingllm@sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: STORAGE_DIR
+              value: "/app/server/storage"
+            - name: LLM_PROVIDER
+              value: "openai"
+            - name: OPEN_AI_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: anythingllm
+                  key: openai-api-key
+            - name: OPEN_AI_BASE_PATH
+              value: "http://litellm.litellm.svc.cluster.local:4000/v1"
+            - name: OPEN_MODEL_PREF
+              value: "use-chat"
+            - name: EMBEDDING_ENGINE
+              value: "ollama"
+            - name: EMBEDDING_BASE_PATH
+              value: "http://192.168.50.51:11434"
+            - name: EMBEDDING_MODEL_PREF
+              value: "nomic-embed-text:latest"
+            - name: VECTOR_DB
+              value: "qdrant"
+            - name: QDRANT_ENDPOINT
+              value: "http://qdrant.qdrant.svc.cluster.local:6333"
+          ports:
+            - name: http
+              containerPort: 3001
+          startupProbe:
+            httpGet:
+              path: /api/ping
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /api/ping
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /api/ping
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1536Mi
+          volumeMounts:
+            - name: storage
+              mountPath: /app/server/storage
+      volumes:
+        - name: storage
+          persistentVolumeClaim:
+            claimName: anythingllm-storage
