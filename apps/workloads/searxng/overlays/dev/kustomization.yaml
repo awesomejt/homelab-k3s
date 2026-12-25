@@ -3,5 +3,4 @@ kind: Kustomization
 namespace: searxng
 resources:
   - ../../base
-  - secret.yaml
   - ingress.yaml
