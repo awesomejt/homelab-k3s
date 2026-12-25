@@ -3,4 +3,5 @@ kind: Kustomization
 namespace: longhorn-system
 resources:
   - backup-secret.yaml
+  - backup-target.yaml
   - recurring-backup.yaml
