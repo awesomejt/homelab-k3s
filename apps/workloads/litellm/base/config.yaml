@@ -1,0 +1,357 @@
+# Managed by GitOps (homelab-k3s). Secrets come from Vault via External Secrets.
+# How to switch models on each machine: infra/ansible/docs/ai-model-switching.md.
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+
+litellm_settings:
+  drop_params: true       # clients send params some backends (LM Studio, oMLX) reject
+  telemetry: false
+
+router_settings:
+  # Skip any deployment whose max_input_tokens the prompt would exceed (it goes to the fallback instead).
+  enable_pre_call_checks: true
+  num_retries: 0
+  cooldown_time: 600
+  allowed_fails_policy:
+    TimeoutErrorAllowedFails: 0
+    InternalServerErrorAllowedFails: 1
+    ServiceUnavailableErrorAllowedFails: 1
+    BadGatewayErrorAllowedFails: 1
+  fallbacks:
+    - "main": ["bk-minisys", "bk-macmini"]
+    - "manager": ["bk-minisys", "bk-macmini"]
+    - "orch": ["bk-macmini", "manager"]
+    - "research": ["bk-minisys", "main"]
+    - "worker": ["bk-macmini", "bk-minisys"]
+    - "light": ["bk-minisys"]
+    - "review": ["manager", "research"]
+    - "flash": ["review", "research"]
+    - "use-chat": ["manager", "bk-minisys"]
+    - "use-thinking": ["manager", "bk-minisys"]
+    - "use-coding": ["main", "bk-minisys"]
+
+model_list:
+  # --- Role tiers ---
+  - model_name: "main"
+    litellm_params:
+      model: "openai/tt-coder"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1500
+      stream_timeout: 1200
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "manager"
+    litellm_params:
+      model: "openai/tt-manager"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1200
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "flash"
+    litellm_params:
+      model: "openai/tt-flash"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 2400
+      stream_timeout: 1800
+    model_info:
+      max_input_tokens: 131072
+  - model_name: "orch"
+    litellm_params:
+      model: "openai/minisys-35b"
+      api_base: "http://192.168.50.111:8001/v1"
+      api_key: "none"
+      timeout: 1200
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "research"
+    litellm_params:
+      model: "openai/Qwen3.6-35B-A3B-UD-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 900
+      stream_timeout: 600
+    model_info:
+      max_input_tokens: 120000
+  - model_name: "review"
+    litellm_params:
+      model: "openai/Qwen3-Coder-30B-A3B-Instruct-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 1800
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 131072
+  - model_name: "worker"
+    litellm_params:
+      model: "openai/openai/gpt-oss-20b"
+      api_base: "http://192.168.50.91:1234/v1"
+      api_key: "lm-studio"
+      timeout: 600
+      stream_timeout: 300
+    model_info:
+      max_input_tokens: 120000
+  - model_name: "light"
+    litellm_params:
+      model: "openai/Qwen3.6-35B-A3B-UD-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 600
+      stream_timeout: 300
+    model_info:
+      max_input_tokens: 120000
+  - model_name: "bk-minisys"
+    litellm_params:
+      model: "openai/minisys-35b"
+      api_base: "http://192.168.50.111:8001/v1"
+      api_key: "none"
+      timeout: 1500
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "bk-macmini"
+    litellm_params:
+      model: "openai/Qwen3.6-35B-A3B-UD-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 900
+      stream_timeout: 600
+    model_info:
+      max_input_tokens: 120000
+
+  # --- General-purpose aliases ---
+  - model_name: "use-chat"
+    litellm_params:
+      model: "openai/Qwen3.6-35B-A3B-UD-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 600
+      stream_timeout: 300
+    model_info:
+      max_input_tokens: 120000
+  - model_name: "use-thinking"
+    litellm_params:
+      model: "openai/Qwen3.6-35B-A3B-UD-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 900
+      stream_timeout: 600
+    model_info:
+      max_input_tokens: 120000
+  - model_name: "use-coding"
+    litellm_params:
+      model: "openai/Qwen3-Coder-30B-A3B-Instruct-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 900
+      stream_timeout: 600
+    model_info:
+      max_input_tokens: 131072
+
+  # --- Pick-a-model catalog ---
+  - model_name: "aiserver-qwen38-27b"
+    litellm_params:
+      model: "openai/tt-coder"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1500
+      stream_timeout: 1200
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "aiserver-qwen36-35b"
+    litellm_params:
+      model: "openai/tt-manager"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1200
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "aiserver-flash-next"
+    litellm_params:
+      model: "openai/tt-flash"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 2400
+      stream_timeout: 1800
+    model_info:
+      max_input_tokens: 131072
+  - model_name: "aiserver-flash-strata"
+    litellm_params:
+      model: "openai/flash-strata"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 2400
+      stream_timeout: 1800
+    model_info:
+      max_input_tokens: 131072
+  - model_name: "aiserver-swift-27b"
+    litellm_params:
+      model: "openai/swift-27b"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1500
+      stream_timeout: 1200
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "aiserver-gemma4-31b"
+    litellm_params:
+      model: "openai/gemma4-31b"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1200
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "aiserver-gemma4-26b"
+    litellm_params:
+      model: "openai/gemma4-26b"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1200
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "aiserver-glm47-flash"
+    litellm_params:
+      model: "openai/glm47-flash"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1200
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 202752
+  - model_name: "aiserver-muse-30b"
+    litellm_params:
+      model: "openai/muse-30b"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1200
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "aiserver-radiance-27b"
+    litellm_params:
+      model: "openai/radiance-27b"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1500
+      stream_timeout: 1200
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "aiserver-glm53-maya"
+    litellm_params:
+      model: "openai/glm53-maya"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 2400
+      stream_timeout: 1800
+    model_info:
+      max_input_tokens: 131072
+
+  # --- TEST tier ---
+  - model_name: "test-coder"
+    litellm_params:
+      model: "openai/radiance-27b"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1500
+      stream_timeout: 1200
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "test-manager"
+    litellm_params:
+      model: "openai/manager-35b"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 1200
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "test-reviewer"
+    litellm_params:
+      model: "openai/glm53-maya"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 2400
+      stream_timeout: 1800
+    model_info:
+      max_input_tokens: 131072
+  - model_name: "test-flash"
+    litellm_params:
+      model: "openai/flash-strata"
+      api_base: "http://192.168.50.112:8080/v1"
+      api_key: "none"
+      timeout: 2400
+      stream_timeout: 1800
+    model_info:
+      max_input_tokens: 131072
+
+  # --- minisys & Mac Mini & workstation ---
+  - model_name: "minisys-lane"
+    litellm_params:
+      model: "openai/minisys-35b"
+      api_base: "http://192.168.50.111:8001/v1"
+      api_key: "none"
+      timeout: 1500
+      stream_timeout: 900
+    model_info:
+      max_input_tokens: 262144
+  - model_name: "macmini-qwen36-35b"
+    litellm_params:
+      model: "openai/Qwen3.6-35B-A3B-UD-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 900
+      stream_timeout: 600
+    model_info:
+      max_input_tokens: 120000
+  - model_name: "macmini-qwen38-27b"
+    litellm_params:
+      model: "openai/Qwen3.8-27B-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 1500
+      stream_timeout: 1200
+    model_info:
+      max_input_tokens: 120000
+  - model_name: "macmini-qwen3-coder-30b"
+    litellm_params:
+      model: "openai/Qwen3-Coder-30B-A3B-Instruct-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 900
+      stream_timeout: 600
+    model_info:
+      max_input_tokens: 131072
+  - model_name: "macmini-gemma4-26b"
+    litellm_params:
+      model: "openai/gemma-4-26B-A4B-it-QAT-MLX-4bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 900
+      stream_timeout: 600
+    model_info:
+      max_input_tokens: 120000
+  - model_name: "macmini-gpt-oss-20b"
+    litellm_params:
+      model: "openai/gpt-oss-20b-MLX-8bit"
+      api_base: "http://192.168.50.94:8000/v1"
+      api_key: os.environ/OMLX_API_KEY
+      timeout: 600
+      stream_timeout: 300
+    model_info:
+      max_input_tokens: 120000
+  - model_name: "workstation-gpt-oss-20b"
+    litellm_params:
+      model: "openai/openai/gpt-oss-20b"
+      api_base: "http://192.168.50.91:1234/v1"
+      api_key: "lm-studio"
+      timeout: 600
+      stream_timeout: 300
+    model_info:
+      max_input_tokens: 120000
