@@ -21,3 +21,4 @@ resources:
   - descheduler.yaml
   - node-problem-detector.yaml
   - agent-apps.yaml
+  - searxng.yaml

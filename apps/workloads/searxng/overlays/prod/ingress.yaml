@@ -1,0 +1,34 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: searxng
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: search.taylor.lan
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: searxng
+                port:
+                  name: search
+    - host: mcp-searxng.taylor.lan
+      http:
+        paths:
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: searxng
+                port:
+                  name: mcp
+  tls:
+    - hosts:
+        - search.taylor.lan
+        - mcp-searxng.taylor.lan
+      secretName: searxng-tls
