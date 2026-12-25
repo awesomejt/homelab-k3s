@@ -32,3 +32,40 @@ spec:
         - search.taylor.lan
         - mcp-searxng.taylor.lan
       secretName: searxng-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: searxng-lab
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: search.prod.lab,mcp-searxng.prod.lab
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: search.prod.lab
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: searxng
+                port:
+                  name: search
+    - host: mcp-searxng.prod.lab
+      http:
+        paths:
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: searxng
+                port:
+                  name: mcp
+  tls:
+    - hosts:
+        - search.prod.lab
+        - mcp-searxng.prod.lab
+      secretName: searxng-lab-tls

@@ -103,6 +103,7 @@ spec:
   headers:
     accessControlAllowOriginList:
     - https://atb-web.taylor.lan
+    - https://atb-web.prod.lab
     accessControlAllowMethods:
     - GET
     - HEAD
@@ -111,3 +112,108 @@ spec:
     accessControlAllowHeaders:
     - Content-Type
     addVaryHeader: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atb-api-lab
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: atb-api.prod.lab
+    traefik.ingress.kubernetes.io/router.middlewares: agent-apps-atb-cors@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: atb-api.prod.lab
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: atb-api
+            port:
+              name: http
+  tls:
+  - hosts:
+    - atb-api.prod.lab
+    secretName: atb-api-lab-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: atb-web-lab
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: atb-web.prod.lab
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: atb-web.prod.lab
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: atb-web
+            port:
+              name: http
+  tls:
+  - hosts:
+    - atb-web.prod.lab
+    secretName: atb-web-lab-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: awb-api-lab
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: awb-api.prod.lab
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: awb-api.prod.lab
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: awb-api
+            port:
+              name: http
+  tls:
+  - hosts:
+    - awb-api.prod.lab
+    secretName: awb-api-lab-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: awb-web-lab
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: awb-web.prod.lab
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: awb-web.prod.lab
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: awb-web
+            port:
+              name: http
+  tls:
+  - hosts:
+    - awb-web.prod.lab
+    secretName: awb-web-lab-tls

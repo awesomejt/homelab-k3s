@@ -21,3 +21,29 @@ spec:
     - hosts:
         - litellm.taylor.lan
       secretName: litellm-tls
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: litellm-lab
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: litellm.prod.lab
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: litellm.prod.lab
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: litellm
+                port:
+                  name: http
+  tls:
+    - hosts:
+        - litellm.prod.lab
+      secretName: litellm-lab-tls

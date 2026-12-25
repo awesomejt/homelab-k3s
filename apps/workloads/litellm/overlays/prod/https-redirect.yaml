@@ -15,7 +15,7 @@ spec:
   entryPoints:
     - web
   routes:
-    - match: Host(`litellm.taylor.lan`)
+    - match: Host(`litellm.taylor.lan`) || Host(`litellm.prod.lab`)
       kind: Rule
       middlewares:
         - name: litellm-https

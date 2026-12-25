@@ -15,7 +15,7 @@ spec:
   entryPoints:
     - web
   routes:
-    - match: Host(`search.taylor.lan`) || Host(`mcp-searxng.taylor.lan`)
+    - match: Host(`search.taylor.lan`) || Host(`mcp-searxng.taylor.lan`) || Host(`search.prod.lab`) || Host(`mcp-searxng.prod.lab`)
       kind: Rule
       middlewares:
         - name: searxng-https
