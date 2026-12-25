@@ -28,3 +28,4 @@ resources:
   - n8n.yaml
   - qdrant.yaml
   - anythingllm.yaml
+  - open-webui.yaml
