@@ -73,24 +73,33 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
   stack. For rollback, restore the prior DNS and Open WebUI endpoint and start
   the original stack if it was stopped.
 
-## Move mdv to the Synology
+## mdv placement
 
-- `docker2` runs only mdv. The running release is the locally tagged
-  `mdv:e6a8689`, and its only active root is `content=/data/mnt/content` in
-  read-only mode. The source is QNAP `//192.168.50.4/Content`. The local
-  Synology `/volume1/Content` showed two top-level entries versus 26 in the
-  QNAP mount during the review.
-- The Synology can reach QNAP SMB and has CIFS support and Container Manager.
-  Stage a persistent read-only mount of the QNAP share on the Synology. Use
-  the existing Ansible controller and Vault workflow for NAS privileges and
-  mount credentials. Verify the mdv container's UID/GID can read the mount,
-  including after remount or NAS restart.
-- Publish the existing mdv build to Harbor or transfer the verified image.
-  Stage mdv on a separate LAN address through Container Manager, since DSM
-  already binds port 443. Verify its TLS, allowed hosts, health check and the
-  same read-only content through the staged endpoint before moving
-  `mdv.taylor.lan`. Keep `docker2` available until the rollback window
-  closes, then back up the VM before retirement.
+mdv reads regular filesystem paths from `MDV_ROOTS`. Its default polling
+mode detects changes on SMB shares, and the current deployment leaves
+`MDV_WRITABLE_ROOTS` empty. The locally tagged `mdv:e6a8689` on `docker2`
+serves `content=/data/mnt/content` from QNAP `//192.168.50.4/Content`.
+The Synology's local `/volume1/Content` contains different data.
+
+| Option | What it requires |
+| --- | --- |
+| K3s with [SMB CSI](https://github.com/kubernetes-csi/csi-driver-smb/blob/master/docs/driver-parameters.md) | Deploy mdv with a static, retained PV/PVC for the existing share and mount it read-only. Install the SMB CSI driver and allow eligible nodes to reach QNAP TCP 445. Use a read-only SMB account and source its credentials from Vault through ESO. This lets mdv reschedule between eligible nodes. |
+| K3s with [hostPath](https://kubernetes.io/docs/concepts/storage/volumes/#hostpath) | Mount CIFS on the eligible nodes, then give the pod read-only access to that specific mount. Limit scheduling to those nodes and verify that the share is actually mounted before marking the pod ready. Mount setup and recovery remain node-level responsibilities. |
+| Synology Container Manager | Mount the existing QNAP share on the Synology and bind it into mdv read-only. Use a separate LAN address for HTTPS because DSM already binds port 443. |
+
+The Synology is the simplest destination for this single workload. It can
+already reach QNAP TCP 445, while the dev node and the tested stage and prod
+servers and workers timed out. Dev currently has only the Longhorn CSI driver.
+Revisit SMB CSI if more K3s workloads need direct access to existing SMB shares.
+
+For a Synology pilot, use the Ansible controller and Vault for NAS privileges
+and mount credentials. Stage a persistent read-only QNAP mount and verify that
+the container's UID/GID can read it after a remount or NAS restart. Publish
+the existing mdv build to Harbor or transfer the verified image. Keep the
+viewer on the trusted LAN because mdv has no authentication. Verify TLS,
+allowed hosts, content and file updates before switching `mdv.taylor.lan`.
+Keep `docker2` available through the rollback window and back it up before
+retirement.
 
 ## Prerequisites for further moves
 
@@ -103,9 +112,11 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
    and nothing more: LLDAP `.50:3890`, Ollama `.51:11434`, oMLX `.94:8000`
    (and `.93:8090` if the MacBook is used), and the env's PostgreSQL (already
    allowed).
-4. **Databases:** create the app databases and roles on `postgresql-dev` and
-   `postgresql-stage` (via `postgres-app-db.yaml` / `postgresql_databases`),
-   so lower environments never touch prod data.
+4. **Databases:** PostgreSQL 19.0 is online in dev, stage and prod. Dev and
+   stage already have `testbench` and `agent_workbench` with the matching
+   owners, and the tested K3s nodes reach their environment's PostgreSQL
+   port. Wire the applications to their own environment credentials and
+   verify authentication and migration Jobs during rollout.
 5. **Names and TLS:** keep the user-facing `*.taylor.lan` names. In dev and
    stage, apps live at `<app>.dev.lab` / `<app>.stage.lab`. At prod cutover, add
    the `taylor.lan` host to the prod ingress (wildcard cert from
