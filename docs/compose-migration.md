@@ -1,14 +1,13 @@
 # Docker Compose → K3s migration plan (2026-12-24)
 
-The SearXNG stack is running as a dev pilot. Agent Testbench and Agent
-Workbench serve production traffic from K3s and are managed by Argo CD in
-all three environments.
+SearXNG, Agent Testbench and Agent Workbench serve production traffic from
+K3s. Argo CD manages all three workloads in dev, stage and prod.
 
 ## What runs on Compose today
 
 | VM | Services | Notes |
 | --- | --- | --- |
-| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, LiteLLM, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), SearXNG (+ valkey, searxng-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
+| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, LiteLLM, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
@@ -40,7 +39,7 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 
 | # | Service | Shape in K3s | State to migrate | Notes |
 | --- | --- | --- | --- | --- |
-| 1 | **SearXNG** (+ valkey, searxng-mcp) | Deployments; valkey as a cache with no PVC | none (settings file → ConfigMap) | Good pilot: stateless, used by Hermes. |
+| 1 | **SearXNG** (+ valkey, searxng-mcp) | Deployments; valkey as a cache with no PVC | none (settings file → ConfigMap) | Migrated. Used by Hermes, Open WebUI and the web-memory worker. |
 | 2 | **agent-testbench / agent-workbench** | Deployment per api/web | none (DB is external) | Migrated. Argo CD runs the database migration Jobs against each environment's PostgreSQL before its API and web Deployments. |
 | 3 | **LiteLLM** | Deployment | none (config → ConfigMap, keys → ESO) | DB on the env's PostgreSQL. Needs firewall rules to the LLM backends. |
 | 4 | **pgAdmin** | Deployment + small PVC | 428 KB | Prod only once promoted; it's an admin tool. |
@@ -50,27 +49,24 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 | 8 | **AnythingLLM** | Deployment + PVC | 2 MB | Depends on Qdrant and LiteLLM. |
 | 9 | **Open WebUI** | Deployment + PVC | 890 MB | Depends on LiteLLM, Qdrant and LLDAP; the biggest data copy. Move it last. |
 
-## SearXNG dev pilot
+## SearXNG on K3s
 
-- The dev overlay uses the three image digests verified on `docker`. Valkey
-  listens on pod loopback and uses ephemeral storage. External Secrets Operator
-  generates an independent signing key on creation for dev.
-- Validated the dev rollout, DNS records and issued TLS certificate, HTML and
-  JSON search, and MCP initialization, tool listing and a real search.
-  Dev endpoints are `https://search.dev.lab` and
-  `https://mcp-searxng.dev.lab/mcp`.
-- The overlay was applied directly to dev for validation. The Argo CD Application
-  is wired into the dev root and can reconcile the existing resources once this
-  change reaches upstream `main`. Confirm the child Application is Synced and
-  Healthy before adding the stage overlay.
-- For production, preserve both `search.taylor.lan` and
-  `mcp-searxng.taylor.lan`. Hermes already uses those names. Open WebUI uses
-  `http://searxng:8080/search?q=<query>&format=json` through the shared Docker
-  network. A request from its container reached dev but failed internal CA
-  validation. Configure CA trust and update the effective Open WebUI search URL,
-  then verify a search from Open WebUI and Hermes before stopping the Compose
-  stack. For rollback, restore the prior DNS and Open WebUI endpoint and start
-  the original stack if it was stopped.
+- Argo CD tracks `main` in all three environments. The overlays share the same
+  pinned images, ephemeral Valkey cache and signing-key generator. Stage
+  uses `search.stage.lab` and `mcp-searxng.stage.lab/mcp`. Production retains
+  `search.taylor.lan` and `mcp-searxng.taylor.lan/mcp`. The production overlay
+  preserves HTTP redirects and obtains the wildcard certificate from Vault
+  at `secret/k3s/prod/searxng-tls`.
+- Verified HTML and JSON search, MCP initialization and an MCP search in
+  stage and prod. Open WebUI's saved search URL and the web-memory worker
+  now use `https://search.taylor.lan/search` with the internal CA bundle.
+- Both production names point to the K3s ingress at `192.168.40.200`.
+  The old `searxng.service` on `docker` is stopped and disabled. Its Compose
+  files and data are retained. The temporary Docker-host forwarding route
+  automatically expires after the previous DNS cache window.
+- To roll back, start the Compose stack and restore both DNS CNAMEs to
+  `docker.taylor.lan`, then remove the forwarding route. The clients
+  already use the public HTTPS address and can keep their new search URLs.
 
 ## Agent Testbench and Agent Workbench migration
 
@@ -193,8 +189,6 @@ VMA archive in `proxmox-shared:dump/retired-docker2-20261224/`.
 
 ## Open items (2026-12-24)
 
-- Reconcile the validated SearXNG pilot through dev Argo CD, then promote to
-  stage.
 - Right-size the infra VMs (postgresql ×3, vault, certs, genesis, dns) from
   8 GiB to 3–4 GiB; shrink stage; shrink `worker-bee` to 8 GiB (one reboot).
 - Create the GitHub runner VM and grow the prod
