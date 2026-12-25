@@ -52,10 +52,10 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 ## LiteLLM on K3s
 
 - Argo CD tracks `main` in dev (`litellm.dev.lab`), stage (`litellm.stage.lab`)
-  and prod (`litellm.taylor.lan`). All three share the pinned `v1.114.2` image
-  digest and a secret-free `config.yaml` ConfigMap using `os.environ/`
-  references backed by Vault via External Secrets (`secret/k3s/<env>/litellm`
-  and `secret/k3s/prod/litellm-tls`).
+  and prod (`litellm.prod.lab` and `litellm.taylor.lan`). All three share the
+  pinned `v1.114.2` image digest and a secret-free `config.yaml` ConfigMap
+  using `os.environ/` references backed by Vault via External Secrets
+  (`secret/k3s/<env>/litellm` and `secret/k3s/prod/litellm-tls`).
 - OPNsense (`opnsense.yaml`) allows all three K3s VLANs to reach the LAN LLM
   inference backends (`192.168.50.112:8080`, `192.168.50.111:8001`,
   `192.168.50.94:8000`, `192.168.50.91:1234`). Dev and stage use dedicated
@@ -163,11 +163,12 @@ VMA archive in `proxmox-shared:dump/retired-docker2-20261224/`.
    owners, and the tested K3s nodes reach their environment's PostgreSQL
    port. Wire the applications to their own environment credentials and
    verify authentication and migration Jobs during rollout.
-5. **Names and TLS:** keep the user-facing `*.taylor.lan` names. In dev and
-   stage, apps live at `<app>.dev.lab` / `<app>.stage.lab`. At prod cutover, add
-   the `taylor.lan` host to the prod ingress (wildcard cert from
-   `infra/traefik/wildcard-tls` via ESO) and repoint the CNAME from
-   `docker.taylor.lan` to the prod ingress.
+5. **Names and TLS:** every K3s workload uses its environment's `*.lab` domain
+   (`<app>.dev.lab`, `<app>.stage.lab`, `<app>.prod.lab`) managed via
+   `external-dns` and `cert-manager` (`letsencrypt-lab`). Production services
+   that also keep a user-facing `*.taylor.lan` name get a separate `Ingress`
+   backed by the Vault wildcard cert (`infra/traefik/wildcard-tls` via ESO) so
+   cert-manager and ESO never contend for the same TLS Secret.
 6. **Backups:** Longhorn recurring backups to the Synology before any
    stateful app (n8n, Vikunja, Qdrant, Open WebUI) goes to prod.
 
