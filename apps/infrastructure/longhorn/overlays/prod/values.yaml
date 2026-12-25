@@ -1,6 +1,8 @@
 defaultSettings:
   defaultReplicaCount: 3
   defaultDataPath: /var/lib/longhorn/
+  backupTarget: cifs://192.168.50.10/Backups/k3s-longhorn/prod
+  backupTargetCredentialSecret: longhorn-backup-secret
 
 preUpgradeChecker:
   jobEnabled: false
