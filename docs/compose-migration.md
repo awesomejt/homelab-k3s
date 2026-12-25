@@ -1,15 +1,14 @@
 # Docker Compose → K3s migration plan (2026-12-24)
 
-Status: **evaluation — nothing has moved yet.** Start once dev, stage and prod
-have run stably for a while (all three were rebuilt on their VLANs on
-2026-12-24).
+The SearXNG stack is running as a dev pilot. Production traffic still uses
+Compose. The three K3s environments were rebuilt on their VLANs on 2026-12-24.
 
 ## What runs on Compose today
 
 | VM | Services | Notes |
 | --- | --- | --- |
 | `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, LiteLLM, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), SearXNG (+ valkey, searxng-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
-| `compose` (VM 106, `.55`) | agent-testbench (api, web), agent-workbench (api, web), Traefik, sample-compose-app | Locally built images; no volumes. Both APIs use databases on `postgresql-prod`. |
+| `compose` (VM 106, `.55`) | agent-testbench (api, web), agent-workbench (api, web), Traefik, sample-compose-app | Locally built images. Both APIs use databases on `postgresql-prod`. Each app has a separate migration container that exited successfully. |
 | `docker2` (VM 110, `.58`) | mdv | Serves the QNAP `Content` SMB share mounted at `/mnt/content`. |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
@@ -27,7 +26,6 @@ Vikunja, both agent APIs), Ollama on `.51:11434` and oMLX on the Mac mini
 | **LLDAP** | Shared login for Grafana and Open WebUI today, and the obvious directory for anything new. Like DNS and Vault, it should be up even when every cluster is down. |
 | **Traefik (`docker`)** | Still fronts Harbor and whatever stays. It becomes smaller as services leave. |
 | **Portainer** | Manages the Compose hosts through the Docker socket. Keep it for as long as Compose hosts exist. |
-| **mdv** | Single instance tied to the QNAP SMB mount; there's nothing to gain from three environments. Revisit if it needs HA or CI-driven deploys. |
 
 ### Retire
 
@@ -44,7 +42,7 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 | # | Service | Shape in K3s | State to migrate | Notes |
 | --- | --- | --- | --- | --- |
 | 1 | **SearXNG** (+ valkey, searxng-mcp) | Deployments; valkey as a cache with no PVC | none (settings file → ConfigMap) | Good pilot: stateless, used by Hermes. |
-| 2 | **agent-testbench / agent-workbench** | Deployment per api/web | none (DB is external) | Already designed for envs (`password_dev`/`password_stage` in Vault, `APP_ENV`). Needs images in Harbor and per-env databases on the env's PostgreSQL. The best fit for the dev → stage → prod flow. |
+| 2 | **agent-testbench / agent-workbench** | Deployment per api/web | none (DB is external) | Publish API, web and migration images to Harbor. Run each migration as a Job against that environment's PostgreSQL before rolling out the corresponding API. Existing environment settings use `password_dev`/`password_stage` in Vault and `APP_ENV`. |
 | 3 | **LiteLLM** | Deployment | none (config → ConfigMap, keys → ESO) | DB on the env's PostgreSQL. Needs firewall rules to the LLM backends. |
 | 4 | **pgAdmin** | Deployment + small PVC | 428 KB | Prod only once promoted; it's an admin tool. |
 | 5 | **Vikunja** | Deployment + PVC for files | 2 MB files; DB already on PostgreSQL | |
@@ -53,7 +51,48 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 | 8 | **AnythingLLM** | Deployment + PVC | 2 MB | Depends on Qdrant and LiteLLM. |
 | 9 | **Open WebUI** | Deployment + PVC | 890 MB | Depends on LiteLLM, Qdrant and LLDAP; the biggest data copy. Move it last. |
 
-## Prerequisites before the first move
+## SearXNG dev pilot
+
+- The dev overlay uses the three image digests verified on `docker`. Valkey
+  listens on pod loopback and uses ephemeral storage. External Secrets Operator
+  generates an independent signing key on creation for dev.
+- Validated the dev rollout, DNS records and issued TLS certificate, HTML and
+  JSON search, and MCP initialization, tool listing and a real search.
+  Dev endpoints are `https://search.dev.lab` and
+  `https://mcp-searxng.dev.lab/mcp`.
+- The overlay was applied directly to dev for validation. The Argo CD Application
+  is wired into the dev root and can reconcile the existing resources once this
+  change reaches upstream `main`. Confirm the child Application is Synced and
+  Healthy before adding the stage overlay.
+- For production, preserve both `search.taylor.lan` and
+  `mcp-searxng.taylor.lan`. Hermes already uses those names. Open WebUI uses
+  `http://searxng:8080/search?q=<query>&format=json` through the shared Docker
+  network. A request from its container reached dev but failed internal CA
+  validation. Configure CA trust and update the effective Open WebUI search URL,
+  then verify a search from Open WebUI and Hermes before stopping the Compose
+  stack. For rollback, restore the prior DNS and Open WebUI endpoint and start
+  the original stack if it was stopped.
+
+## Move mdv to the Synology
+
+- `docker2` runs only mdv. The running release is the locally tagged
+  `mdv:e6a8689`, and its only active root is `content=/data/mnt/content` in
+  read-only mode. The source is QNAP `//192.168.50.4/Content`. The local
+  Synology `/volume1/Content` showed two top-level entries versus 26 in the
+  QNAP mount during the review.
+- The Synology can reach QNAP SMB and has CIFS support and Container Manager.
+  Stage a persistent read-only mount of the QNAP share on the Synology. Use
+  the existing Ansible controller and Vault workflow for NAS privileges and
+  mount credentials. Verify the mdv container's UID/GID can read the mount,
+  including after remount or NAS restart.
+- Publish the existing mdv build to Harbor or transfer the verified image.
+  Stage mdv on a separate LAN address through Container Manager, since DSM
+  already binds port 443. Verify its TLS, allowed hosts, health check and the
+  same read-only content through the staged endpoint before moving
+  `mdv.taylor.lan`. Keep `docker2` available until the rollback window
+  closes, then back up the VM before retirement.
+
+## Prerequisites for further moves
 
 1. **GitOps layout:** add `apps/workloads/<app>/{base,overlays/dev,stage,prod}`
    and an Argo CD app per env, matching the existing infrastructure apps.
@@ -90,9 +129,11 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 
 ## End state and capacity (decided 2026-12-24)
 
-- `docker` (VM 102) is the only Compose host: Harbor, LLDAP, Traefik,
-  Portainer and mdv (moved from `docker2`). Shrink it from 16 GiB to 8 GiB
-  once the apps leave.
+- Keep Harbor, LLDAP and their Traefik routes available outside K3s.
+  The Synology is the candidate destination if registry pulls, directory
+  logins, backups and restore can be verified independently of K3s. Keep
+  Portainer while it manages the remaining Docker hosts. Right-size VM
+  102 after application cutovers if these services still need it.
 - `compose` (VM 106) and `docker2` (VM 110) are retired: back each up to the
   Synology, delete it, and remove it from pve/systems, Ansible and DNS.
 - A new small VM (about 2 GiB) runs a self-hosted GitHub Actions runner for
@@ -123,16 +164,17 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 
 ## Open items (2026-12-24)
 
-- SearXNG pilot in dev: the first Compose → K3s move.
+- Reconcile the validated SearXNG pilot through dev Argo CD, then promote to
+  stage. In parallel, stage the QNAP mount and mdv on the Synology.
 - Right-size the infra VMs (postgresql ×3, vault, certs, genesis, dns) from
   8 GiB to 3–4 GiB; shrink stage; shrink `worker-bee` to 8 GiB (one reboot).
 - Retire `compose` and `docker2`; create the GitHub runner VM; grow the prod
   agents to 16 GiB, then taint the prod servers.
 - OPNsense rule for Longhorn backups from the K3s VLANs to the Synology
   (445 or 2049); VLAN → LAN is blocked by default.
-- Synology options still open: DNS primary on the NAS (keeping `.53`) with a
-  secondary; Harbor, LLDAP and Traefik on the NAS (keeping `.50`) to retire
-  the `docker` VM; where mdv lands.
+- Evaluate Harbor, LLDAP and Traefik on the Synology (keeping `.50`) to
+  retire the `docker` VM. DNS primary on the NAS (keeping `.53`) with a
+  secondary remains a separate option.
 - Off-NAS backup: Hyper Backup to the QNAP once its admin login is recovered.
   Cloud Sync tasks `Rachel` and `Photos` (Dropbox) are in error and OneDrive
   needs relinking; those are the owner's to fix in DSM.

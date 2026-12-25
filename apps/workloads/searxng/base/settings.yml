@@ -1,0 +1,12 @@
+use_default_settings: true
+
+server:
+  bind_address: "0.0.0.0"
+
+search:
+  formats:
+    - html
+    - json
+
+valkey:
+  url: "valkey://127.0.0.1:6379/0"

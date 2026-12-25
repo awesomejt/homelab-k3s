@@ -1,0 +1,36 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: searxng
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: search.dev.lab,mcp-searxng.dev.lab
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: search.dev.lab
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: searxng
+                port:
+                  name: search
+    - host: mcp-searxng.dev.lab
+      http:
+        paths:
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: searxng
+                port:
+                  name: mcp
+  tls:
+    - hosts:
+        - search.dev.lab
+        - mcp-searxng.dev.lab
+      secretName: searxng-tls
