@@ -1,13 +1,13 @@
 # Docker Compose → K3s migration plan (2026-12-24)
 
-SearXNG, Agent Testbench and Agent Workbench serve production traffic from
-K3s. Argo CD manages all three workloads in dev, stage and prod.
+SearXNG, Agent Testbench, Agent Workbench and LiteLLM serve production
+traffic from K3s. Argo CD manages all four workloads in dev, stage and prod.
 
 ## What runs on Compose today
 
 | VM | Services | Notes |
 | --- | --- | --- |
-| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, LiteLLM, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
+| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, Open WebUI, AnythingLLM, Qdrant (+ qdrant-mcp), n8n, Vikunja, pgAdmin, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
@@ -41,13 +41,43 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 | --- | --- | --- | --- | --- |
 | 1 | **SearXNG** (+ valkey, searxng-mcp) | Deployments; valkey as a cache with no PVC | none (settings file → ConfigMap) | Migrated. Used by Hermes, Open WebUI and the web-memory worker. |
 | 2 | **agent-testbench / agent-workbench** | Deployment per api/web | none (DB is external) | Migrated. Argo CD runs the database migration Jobs against each environment's PostgreSQL before its API and web Deployments. |
-| 3 | **LiteLLM** | Deployment | none (config → ConfigMap, keys → ESO) | DB on the env's PostgreSQL. Needs firewall rules to the LLM backends. |
+| 3 | **LiteLLM** | Deployment | none (config → ConfigMap, keys → ESO) | Migrated. DB on each env's PostgreSQL; OPNsense rules allow LLM backends. |
 | 4 | **pgAdmin** | Deployment + small PVC | 428 KB | Prod only once promoted; it's an admin tool. |
 | 5 | **Vikunja** | Deployment + PVC for files | 2 MB files; DB already on PostgreSQL | |
 | 6 | **n8n** | Deployment + PVC | 11 MB (SQLite today) | Switch to PostgreSQL as part of the move. |
 | 7 | **Qdrant** (+ qdrant-mcp) | StatefulSet + Longhorn PVC | 5 MB | Needed before AnythingLLM and Open WebUI. |
 | 8 | **AnythingLLM** | Deployment + PVC | 2 MB | Depends on Qdrant and LiteLLM. |
 | 9 | **Open WebUI** | Deployment + PVC | 890 MB | Depends on LiteLLM, Qdrant and LLDAP; the biggest data copy. Move it last. |
+
+## LiteLLM on K3s
+
+- Argo CD tracks `main` in dev (`litellm.dev.lab`), stage (`litellm.stage.lab`)
+  and prod (`litellm.taylor.lan`). All three share the pinned `v1.114.2` image
+  digest and a secret-free `config.yaml` ConfigMap using `os.environ/`
+  references backed by Vault via External Secrets (`secret/k3s/<env>/litellm`
+  and `secret/k3s/prod/litellm-tls`).
+- OPNsense (`opnsense.yaml`) allows all three K3s VLANs to reach the LAN LLM
+  inference backends (`192.168.50.112:8080`, `192.168.50.111:8001`,
+  `192.168.50.94:8000`, `192.168.50.91:1234`). Dev and stage use dedicated
+  `litellm` databases on `postgresql-dev` and `postgresql-stage`; prod reuses
+  its existing `litellm` database on `postgresql-prod` (pre-cutover archive at
+  `/var/backups/postgresql/litellm-k3s-20261225T030102Z/litellm.dump`, verified
+  with `pg_restore --list`).
+- `k3s-dev` was upgraded from kernel `7.0.0-48-generic` to `7.0.0-56-generic`
+  (matching stage and prod) to resolve an Ubuntu 26.04 AppArmor signal stacking
+  denial (`EACCES` on Prisma's `schema-engine` cleanup).
+- Verified `/health/readiness`, `/v1/models` (35 models), and live chat
+  completions in dev, stage and prod. Updated Open WebUI (including its saved
+  `openai.api_base_urls` SQLite row, backed up under
+  `/var/backups/open-webui/litellm-cutover-*/`), AnythingLLM (with
+  `NODE_EXTRA_CA_CERTS`), and Hermes defaults to `https://litellm.taylor.lan/v1`.
+- `litellm.taylor.lan` now points to `192.168.40.200` via
+  `litellm-k3s.taylor.lan`. The Docker `litellm.service` is stopped and
+  disabled, retaining `/opt/litellm` for rollback, with a temporary Traefik
+  forwarding route on `docker` auto-expiring after 61 minutes.
+- To roll back, start `litellm.service` on `docker`, repoint
+  `litellm.taylor.lan` CNAME to `docker.taylor.lan`, and remove the temporary
+  forwarding route.
 
 ## SearXNG on K3s
 
