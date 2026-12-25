@@ -1,15 +1,15 @@
 # Docker Compose → K3s migration plan (2026-12-24)
 
-SearXNG, Agent Testbench, Agent Workbench, LiteLLM, pgAdmin, Vikunja, n8n,
-Qdrant (+ qdrant-mcp) and AnythingLLM serve production traffic from K3s via
-Argo CD. Longhorn daily backups to the Synology over SMB are active in
-production.
+All nine planned applications (SearXNG, Agent Testbench, Agent Workbench,
+LiteLLM, pgAdmin, Vikunja, n8n, Qdrant + qdrant-mcp, AnythingLLM and
+Open WebUI) now serve production traffic from K3s via Argo CD. Longhorn daily
+backups to the Synology over SMB are active in production.
 
 ## What runs on Compose today
 
 | VM | Services | Notes |
 | --- | --- | --- |
-| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, Open WebUI, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Largest are Harbor 1.6 GB, Open WebUI 890 MB and Grafana 222 MB; the rest are under 150 MB. |
+| `docker` (VM 102, `.50`, 12 vCPU / 15 GiB, ~4 GiB used) | Harbor, Traefik, Portainer, LLDAP, Grafana, Prometheus, sample-compose-app | Data in `/opt/<app>`. Harbor is 1.6 GB; Grafana is 222 MB (planned to retire once dashboards are exported). |
 | `worker-bee` (VM 107, `.56`) | sample-compose-app only | The AI agent VM (OpenCode, Pi); Docker carries nothing real. `open-coder` was retired 2026-12-24. |
 
 External dependencies seen in the containers: `postgresql-prod` (LiteLLM, LLDAP,
@@ -49,7 +49,26 @@ Ordered from easiest to hardest. Each one goes through dev → stage → prod.
 | 6 | **n8n** | Deployment + PVC | 11 MB (SQLite today) | Migrated (prod). Switched to PostgreSQL (`postgresql-prod`) + Longhorn PVC. |
 | 7 | **Qdrant** (+ qdrant-mcp) | StatefulSet + Longhorn PVC | 5 MB | Migrated (prod). All 3 collections migrated; callers switched to HTTPS. |
 | 8 | **AnythingLLM** | Deployment + PVC | 2 MB | Migrated (prod). Uses in-cluster LiteLLM and Qdrant + Longhorn PVC. |
-| 9 | **Open WebUI** | Deployment + PVC | 890 MB | Depends on LiteLLM, Qdrant and LLDAP; the biggest data copy. Move it last. |
+| 9 | **Open WebUI** | Deployment + PVC | 890 MB | Migrated (prod). Synced to in-cluster LiteLLM, Qdrant, SearXNG + LLDAP. |
+
+## Open WebUI on K3s
+
+- Runs in prod K3s (`chat.prod.lab` and `chat.taylor.lan`) with a 5 GiB
+  Longhorn PVC (`open-webui-data`) populated from `/opt/open-webui/data`
+  (890 MB, including `webui.db`, uploads, web-blocklist and model caches).
+- Environment and saved SQLite `config` rows are synced exclusively to
+  in-cluster LiteLLM (`http://litellm.litellm.svc.cluster.local:4000/v1`,
+  removing stale `.93:8000` and duplicate `.94:8000` entries), in-cluster
+  Qdrant (`http://qdrant.qdrant.svc.cluster.local:6333`), in-cluster SearXNG
+  (`http://searxng.searxng.svc.cluster.local:8080/search`), Ollama
+  (`192.168.50.51:11434`), and LLDAP (`192.168.50.50:3890`), with task models
+  set to `use-chat`. Secrets live in Vault at `secret/k3s/prod/open-webui` and
+  `open-webui-tls`.
+- Pre-cutover SQLite backup is under `/var/backups/open-webui/k3s-cutover-*/`
+  on `docker`. Docker `open-webui.service` is stopped and disabled
+  (`/opt/open-webui` retained for rollback), and the local
+  `/etc/cron.d/openwebui-web-memory` cron on `docker` was disabled
+  (`.disabled`) since `webui.db` now lives in K3s.
 
 ## AnythingLLM on K3s
 
