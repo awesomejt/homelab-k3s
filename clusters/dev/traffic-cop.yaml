@@ -11,6 +11,9 @@ spec:
     repoURL: git@github.com:awesomejt/agent-traffic-cop.git
     targetRevision: main
     path: deploy/k3s/overlays/dev
+    kustomize:
+      images:
+        - traffic-cop=harbor.taylor.lan/dev/traffic-cop@sha256:50242007db7545c98f554f4c33209091b2d86417a47f664205daeaebbf7afab5
   destination:
     server: https://kubernetes.default.svc
     namespace: traffic-cop
