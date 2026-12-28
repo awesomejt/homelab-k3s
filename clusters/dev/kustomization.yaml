@@ -23,4 +23,5 @@ resources:
   - searxng.yaml
   - agent-apps.yaml
   - litellm.yaml
+  - traffic-cop.yaml
   - vikunja.yaml
