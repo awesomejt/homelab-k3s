@@ -23,6 +23,7 @@ resources:
   - searxng.yaml
   - agent-apps.yaml
   - litellm.yaml
+  - traffic-cop-namespace.yaml
   - traffic-cop.yaml
   - traffic-cop-registry.yaml
   - vikunja.yaml
