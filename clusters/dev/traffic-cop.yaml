@@ -12,6 +12,15 @@ spec:
     targetRevision: main
     path: deploy/k3s/overlays/dev
     kustomize:
+      patches:
+        - target:
+            kind: Deployment
+            name: traffic-cop
+          patch: |-
+            - op: add
+              path: /spec/template/spec/imagePullSecrets
+              value:
+                - name: traffic-cop-registry
       images:
         - traffic-cop=harbor.taylor.lan/dev/traffic-cop@sha256:50242007db7545c98f554f4c33209091b2d86417a47f664205daeaebbf7afab5
   destination:
