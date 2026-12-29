@@ -9,7 +9,7 @@ spec:
   project: homelab-dev
   source:
     repoURL: git@github.com:awesomejt/agent-traffic-cop.git
-    targetRevision: main
+    targetRevision: cb9d686800ccb265ea0f129789629e0038a98391
     path: deploy/k3s/overlays/dev
     kustomize:
       patches:
