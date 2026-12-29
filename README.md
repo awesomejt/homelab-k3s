@@ -31,7 +31,8 @@ Deliberately excluded from this repo:
 - Harbor
 - Reposilite
 
-Nexus on a dedicated VM is used for image and artifact registry duties.
+Nexus on a dedicated VM serves artifact registry duties. Harbor runs outside the
+cluster and supplies container images for workloads, including dev.
 
 ## Repository Layout
 
