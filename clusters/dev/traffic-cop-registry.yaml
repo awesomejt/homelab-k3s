@@ -19,3 +19,7 @@ spec:
       remoteRef:
         key: secret/k3s/dev/traffic-cop-registry
         property: dockerconfigjson
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        nullBytePolicy: Ignore
