@@ -24,4 +24,5 @@ resources:
   - agent-apps.yaml
   - litellm.yaml
   - traffic-cop.yaml
+  - traffic-cop-registry.yaml
   - vikunja.yaml
