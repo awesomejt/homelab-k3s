@@ -1,3 +1,6 @@
+# Managed by the dev root app alongside traffic-cop.yaml; remove both when
+# retiring Traffic Cop. External DNS is upsert-only, so remove its DNS record
+# separately when retiring this ingress.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
