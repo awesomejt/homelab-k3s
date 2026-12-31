@@ -1,0 +1,30 @@
+# Managed by the dev root app alongside traffic-cop.yaml; remove both when
+# retiring Traffic Cop. External DNS is upsert-only, so remove its DNS record
+# separately when retiring this ingress.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: traffic-cop
+  namespace: traffic-cop
+  annotations:
+    argocd.argoproj.io/sync-wave: "31"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: letsencrypt-lab
+    external-dns.alpha.kubernetes.io/hostname: traffic-cop.dev.lab
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: traffic-cop.dev.lab
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: traffic-cop
+                port:
+                  name: http
+  tls:
+    - hosts:
+        - traffic-cop.dev.lab
+      secretName: traffic-cop-tls

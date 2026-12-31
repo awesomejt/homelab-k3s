@@ -26,4 +26,5 @@ resources:
   - traffic-cop-namespace.yaml
   - traffic-cop.yaml
   - traffic-cop-registry.yaml
+  - traffic-cop-ingress.yaml
   - vikunja.yaml
